@@ -1,5 +1,6 @@
 import { X } from 'lucide-react';
 import { useEffect, useId, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { cn } from '@/lib/cn';
 import { Button } from './Button';
 
@@ -57,8 +58,8 @@ export function Modal({
 
   if (!open) return null;
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-end justify-center p-0 sm:items-center sm:p-4">
       <div
         className="fixed inset-0 bg-ink/40 transition-opacity"
         aria-hidden="true"
@@ -72,12 +73,12 @@ export function Modal({
         aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
         className={cn(
-          'relative z-10 w-full rounded-xl border border-hairline bg-canvas p-6 shadow-modal',
+          'relative z-10 flex max-h-[92dvh] w-full flex-col rounded-t-xl border border-hairline bg-canvas shadow-modal sm:rounded-xl',
           SIZE_CLASSES[size],
           className,
         )}
       >
-        <div className="flex items-start justify-between gap-4">
+        <div className="flex shrink-0 items-start justify-between gap-4 px-5 pt-5 pb-3 sm:px-6 sm:pt-6">
           <div className="min-w-0">
             <h2 id={titleId} className="text-display-sm text-ink">
               {title}
@@ -95,14 +96,15 @@ export function Modal({
           )}
         </div>
 
-        <div className="mt-5">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-2 sm:px-6">{children}</div>
 
         {footer && (
-          <div className="mt-6 flex flex-wrap items-center justify-end gap-3 border-t border-hairline-soft pt-4">
+          <div className="flex shrink-0 flex-col-reverse gap-2.5 border-t border-hairline-soft px-5 py-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end sm:gap-3 sm:px-6">
             {footer}
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

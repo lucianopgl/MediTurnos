@@ -75,16 +75,15 @@ export function TimeSlotPicker({
                   aria-selected={isSelected}
                   disabled={isDisabled}
                   title={
-                    slot.reason ??
-                    (isBusy
-                      ? 'Franja ocupada (RN-03)'
+                    isBusy
+                      ? 'Horario ocupado'
                       : isBlocked
-                        ? 'Agenda médica bloqueada (RN-06)'
-                        : undefined)
+                        ? 'Horario no disponible'
+                        : undefined
                   }
                   onClick={() => onSelectHora(slot.horaInicio)}
                   className={cn(
-                    'flex min-h-10 flex-col items-center justify-center rounded-md px-3.5 py-2 transition-colors duration-150',
+                    'flex min-h-11 sm:min-h-10 flex-col items-center justify-center rounded-md px-3.5 py-2 transition-colors duration-150',
                     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/30',
                     isSelected
                       ? 'border-[1.5px] border-brand-accent bg-brand-accent-soft text-brand-accent'

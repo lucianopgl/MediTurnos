@@ -118,7 +118,13 @@ export function CalendarGrid({
       <div className="grid grid-cols-7 gap-1" role="grid" aria-label="Calendario de turnos">
         {cells.map((cell, index) => {
           if (!cell) {
-            return <div key={`empty-${index}`} className="h-10 w-10" aria-hidden="true" />;
+            return (
+              <div
+                key={`empty-${index}`}
+                className="aspect-square w-full max-w-10 justify-self-center sm:h-10 sm:w-10"
+                aria-hidden="true"
+              />
+            );
           }
 
           const isSelected = cell.iso === selectedDate;
@@ -140,7 +146,7 @@ export function CalendarGrid({
                 title={isBlocked ? 'Fecha con agenda bloqueada' : undefined}
                 onClick={() => onSelectDate(cell.iso)}
                 className={cn(
-                  'font-mono-tabular flex h-10 w-10 items-center justify-center rounded-md transition-colors duration-150',
+                  'font-mono-tabular flex aspect-square min-h-9 w-full max-w-10 items-center justify-center rounded-md transition-colors duration-150 sm:h-10 sm:w-10',
                   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/30',
                   isSelected
                     ? 'bg-brand-accent text-on-primary'

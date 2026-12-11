@@ -57,10 +57,10 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
           aria-invalid={error ? true : undefined}
           aria-describedby={feedbackId}
           className={cn(
-            'h-10 w-full rounded-md border bg-canvas px-3.5 text-ink placeholder:text-muted-soft',
+            'min-h-11 sm:h-10 w-full rounded-md border bg-canvas px-3.5 text-ink placeholder:text-muted-soft',
             'transition-colors duration-150 focus:outline-none',
             'disabled:cursor-not-allowed disabled:bg-surface-card disabled:text-muted-soft',
-            mono ? 'font-mono-tabular' : 'text-body-sm',
+            mono ? 'font-mono-tabular text-base sm:text-[14px]' : 'text-base sm:text-body-sm',
             leftIcon ? 'pl-10' : undefined,
             error
               ? 'border-error focus:border-error focus:ring-2 focus:ring-error-soft'

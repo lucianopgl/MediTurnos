@@ -42,7 +42,7 @@ export function Card({
       {hasHeader && (
         <div
           className={cn(
-            'flex items-start justify-between gap-4',
+            'flex flex-wrap items-start justify-between gap-4',
             padding === 'none' ? 'px-6 pt-6 pb-4' : 'mb-4',
           )}
         >

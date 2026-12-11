@@ -10,3 +10,8 @@ export {
   type TimeSlotPickerProps,
   type TimeSlotStatus,
 } from './TimeSlotPicker';
+export { TurnosCalendarView, type TurnosCalendarViewProps } from './TurnosCalendarView';
+export {
+  WeeklyTurnosCalendar,
+  type WeeklyTurnosCalendarProps,
+} from './WeeklyTurnosCalendar';

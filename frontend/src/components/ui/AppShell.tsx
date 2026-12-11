@@ -87,7 +87,7 @@ export function AppShell({
                 onClick={() => handleSelectNav(item.id)}
                 aria-current={isActive ? 'page' : undefined}
                 className={cn(
-                  'flex min-h-10 w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-body-sm font-medium transition-colors duration-150',
+                  'flex min-h-11 lg:min-h-10 w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-body-sm font-medium transition-colors duration-150',
                   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/30',
                   isActive
                     ? 'border border-brand-accent-border bg-brand-accent-soft text-brand-accent'
@@ -142,10 +142,10 @@ export function AppShell({
   );
 
   return (
-    <div className="min-h-screen bg-canvas text-body lg:flex">
+    <div className="min-h-dvh bg-canvas text-body lg:flex">
       {/* Desktop Fixed Sidebar */}
       <aside className="hidden w-[248px] shrink-0 border-r border-hairline bg-surface-soft p-4 lg:block">
-        <div className="sticky top-4 h-[calc(100vh-2rem)]">{renderSidebarBody()}</div>
+        <div className="sticky top-4 h-[calc(100dvh-2rem)]">{renderSidebarBody()}</div>
       </aside>
 
       {/* Mobile/Tablet Slide-Over Drawer */}
@@ -156,7 +156,7 @@ export function AppShell({
             aria-hidden="true"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <aside className="relative z-10 h-full w-[264px] border-r border-hairline bg-surface-soft p-4 shadow-modal">
+          <aside className="relative z-10 h-full w-[min(280px,85vw)] overflow-y-auto border-r border-hairline bg-surface-soft p-4 shadow-modal">
             {renderSidebarBody()}
           </aside>
         </div>
@@ -164,30 +164,32 @@ export function AppShell({
 
       {/* Workspace Column */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex min-h-16 flex-wrap items-center justify-between gap-4 border-b border-hairline bg-canvas px-4 py-3 lg:px-8">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="sticky top-0 z-30 flex min-h-16 flex-wrap items-center justify-between gap-3 border-b border-hairline bg-canvas px-4 py-2.5 lg:px-8">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
             <Button
               variant="icon"
               aria-label="Abrir menú lateral"
-              className="lg:hidden"
+              className="lg:hidden shrink-0"
               onClick={() => setMobileMenuOpen(true)}
             >
               <Menu className="h-4 w-4" aria-hidden="true" />
             </Button>
             <div className="min-w-0">
-              <h1 className="truncate text-title-lg text-ink">{pageTitle}</h1>
-              {pageSubtitle && <p className="truncate text-caption text-muted">{pageSubtitle}</p>}
+              <h1 className="truncate text-title-md sm:text-title-lg text-ink">{pageTitle}</h1>
+              {pageSubtitle && (
+                <p className="hidden truncate text-caption text-muted sm:block">{pageSubtitle}</p>
+              )}
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex shrink-0 flex-wrap items-center gap-2 sm:gap-3">
             {headerExtra}
             <Badge variant="accent">{ROLE_LABELS[role]}</Badge>
           </div>
         </header>
 
         <main className="w-full flex-1">
-          <div className="mx-auto max-w-[1280px] p-6 lg:p-8">{children}</div>
+          <div className="mx-auto max-w-[1280px] p-4 sm:p-6 lg:p-8">{children}</div>
         </main>
       </div>
     </div>

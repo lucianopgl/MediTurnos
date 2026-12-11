@@ -8,7 +8,6 @@ export interface AlertBannerProps {
   variant: AlertBannerVariant;
   title?: string;
   children: ReactNode;
-  correlationId?: string;
   action?: ReactNode;
   onDismiss?: () => void;
   className?: string;
@@ -32,7 +31,6 @@ export function AlertBanner({
   variant,
   title,
   children,
-  correlationId,
   action,
   onDismiss,
   className,
@@ -50,13 +48,6 @@ export function AlertBanner({
         <div className="min-w-0 flex-1 space-y-1">
           {title && <div className="font-semibold">{title}</div>}
           <div>{children}</div>
-          {correlationId && (
-            <div className="pt-1">
-              <code className="text-code text-xs opacity-90">
-                X-Correlation-Id: {correlationId}
-              </code>
-            </div>
-          )}
           {action && <div className="pt-2">{action}</div>}
         </div>
         {onDismiss && (

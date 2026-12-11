@@ -60,7 +60,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select
           aria-invalid={error ? true : undefined}
           aria-describedby={feedbackId}
           className={cn(
-            'h-10 w-full appearance-none rounded-md border bg-canvas pl-3.5 pr-10 text-body-sm text-ink',
+            'min-h-11 sm:h-10 w-full appearance-none rounded-md border bg-canvas pl-3.5 pr-10 text-base sm:text-body-sm text-ink',
             'transition-colors duration-150 focus:outline-none',
             'disabled:cursor-not-allowed disabled:bg-surface-card disabled:text-muted-soft',
             error
