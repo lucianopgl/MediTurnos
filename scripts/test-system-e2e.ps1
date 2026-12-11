@@ -267,7 +267,7 @@ Assert-Step "CV-07: Reprogramación Prioritaria Sin Doble Cobro (RN-07)" $cv07_o
 $func12_ok = $false
 try {
     $bodyCierre = @{
-        resultado = "ATENDIDO"
+        asistio = $true
     } | ConvertTo-Json
     $cierreRes = Invoke-RestMethod -Uri "$BaseUrl/api/reservas/turnos/$turnoAReprogramar/cierre-atencion" -Method Patch -Headers $headersDrGonzalez -ContentType "application/json; charset=utf-8" -Body $bodyCierre
     if ($cierreRes.estado -eq "ATENDIDO") { $func12_ok = $true }

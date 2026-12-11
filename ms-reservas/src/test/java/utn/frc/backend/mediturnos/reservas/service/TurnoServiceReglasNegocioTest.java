@@ -414,12 +414,37 @@ class TurnoServiceReglasNegocioTest {
         when(turnoRepository.save(any(Turno.class))).thenAnswer(i -> i.getArgument(0));
 
         CierreAtencionRequestDTO request = CierreAtencionRequestDTO.builder()
-                .resultado(EstadoTurno.ATENDIDO)
+                .asistio(true)
                 .build();
 
         TurnoResponseDTO response = turnoService.cerrarAtencion(2L, request);
 
         assertEquals(EstadoTurno.ATENDIDO, response.getEstado());
+    }
+
+    @Test
+    @DisplayName("FUNC-12: Cierre de atención médica con asistio=false actualiza turno CONFIRMADO a AUSENTE")
+    void testCerrarAtencionAusente() {
+        mockSecurityContext("prof-sub-001", "ROL_PROFESIONAL");
+
+        Turno turno = Turno.builder()
+                .id(2L)
+                .paciente(pacienteTest)
+                .profesionalId(1L)
+                .estado(EstadoTurno.CONFIRMADO)
+                .pagado(true)
+                .build();
+
+        when(turnoRepository.findById(2L)).thenReturn(Optional.of(turno));
+        when(turnoRepository.save(any(Turno.class))).thenAnswer(i -> i.getArgument(0));
+
+        CierreAtencionRequestDTO request = CierreAtencionRequestDTO.builder()
+                .asistio(false)
+                .build();
+
+        TurnoResponseDTO response = turnoService.cerrarAtencion(2L, request);
+
+        assertEquals(EstadoTurno.AUSENTE, response.getEstado());
     }
 
     @Test

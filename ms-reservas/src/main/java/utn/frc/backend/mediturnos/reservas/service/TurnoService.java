@@ -348,11 +348,15 @@ public class TurnoService {
             );
         }
 
-        if (request.getResultado() != EstadoTurno.ATENDIDO && request.getResultado() != EstadoTurno.AUSENTE) {
-            throw new EstadoTurnoInvalidoException("El resultado de cierre de atención debe ser ATENDIDO o AUSENTE", "ESTADO_INVALIDO");
+        if (request.getAsistio() == null) {
+            throw new EstadoTurnoInvalidoException("Debe indicar si el paciente asistió a la consulta", HttpStatus.BAD_REQUEST, "ESTADO_INVALIDO");
         }
 
-        turno.setEstado(request.getResultado());
+        EstadoTurno estadoFinal = Boolean.TRUE.equals(request.getAsistio())
+                ? EstadoTurno.ATENDIDO
+                : EstadoTurno.AUSENTE;
+
+        turno.setEstado(estadoFinal);
         Turno guardado = turnoRepository.save(turno);
         return mapToDTO(guardado);
     }

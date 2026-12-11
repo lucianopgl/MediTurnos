@@ -5,7 +5,6 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
-import utn.frc.backend.mediturnos.common.enums.EstadoTurno;
 
 @Data
 @Builder
@@ -13,6 +12,6 @@ import utn.frc.backend.mediturnos.common.enums.EstadoTurno;
 @AllArgsConstructor
 public class CierreAtencionRequestDTO {
 
-    @NotNull(message = "El resultado de la atención médica es obligatorio")
-    private EstadoTurno resultado; // ATENDIDO o AUSENTE
+    @NotNull(message = "Debe indicar si el paciente asistió a la consulta (asistio: true/false)")
+    private Boolean asistio; // true -> ATENDIDO, false -> AUSENTE
 }

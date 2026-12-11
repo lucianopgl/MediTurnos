@@ -1250,7 +1250,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"resultado\": \"ATENDIDO\"\n}"
+              "raw": "{\n    \"asistio\": true\n}"
             },
             "url": {
               "raw": "{{gateway_url}}/api/reservas/turnos/2/cierre-atencion",
