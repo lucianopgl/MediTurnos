@@ -49,7 +49,7 @@ services:
 
   ms-catalogo-recursos:
     build:
-      context: ./ms-catalogo-recursos
+      context: ./backend/ms-catalogo-recursos
       dockerfile: Dockerfile
     container_name: ms-catalogo-recursos
     environment:
@@ -71,7 +71,7 @@ services:
 
   ms-reservas:
     build:
-      context: ./ms-reservas
+      context: ./backend/ms-reservas
       dockerfile: Dockerfile
     container_name: ms-reservas
     environment:
@@ -105,7 +105,7 @@ services:
 
   api-gateway:
     build:
-      context: ./api-gateway
+      context: ./backend/api-gateway
       dockerfile: Dockerfile
     container_name: api-gateway
     environment:

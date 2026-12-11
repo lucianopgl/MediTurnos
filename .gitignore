@@ -51,6 +51,13 @@ postgres-data/
 .project
 .settings/
 
+# Frontend (Node / Vite / TypeScript)
+node_modules/
+frontend/dist/
+frontend/.vite/
+.eslintcache
+*.local
+
 # Sistema Operativo
 .DS_Store
 Thumbs.db

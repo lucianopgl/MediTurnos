@@ -546,13 +546,18 @@ erDiagram
 
 ```text
 MediTurnos/
+├── backend/                     # Servicios Java 21 / Spring Boot 3 (Maven)
+│   ├── mediturnos-common-lib/   # Componente común Maven (.jar): DTOs, Excepciones de Negocio, GlobalExceptionHandler y Correlation-ID
+│   ├── api-gateway/             # Spring Cloud Gateway + Security Filter OAuth2/JWT
+│   ├── ms-catalogo-recursos/    # Microservicio de catálogo (sedes, consultorios N:1, médicos, horarios, bloqueos, servicios, equipos N:N)
+│   └── ms-reservas/             # Microservicio de reservas (pacientes, turnos, validación de no colisión, pagos y notificaciones)
+├── frontend/                    # SPA Web (React + Vite + TypeScript + Tailwind CSS)
+│   └── DESIGN.md                # Sistema de diseño UX/UI de MediTurnos (tokens, componentes y reglas)
 ├── docs/                        # Documentación de dominio, colección Postman/Bruno y diagramas
-├── mediturnos-common-lib/       # Componente común Maven (.jar): DTOs, Excepciones de Negocio, GlobalExceptionHandler y Correlation-ID
-├── api-gateway/                 # Spring Cloud Gateway + Security Filter OAuth2/JWT
-├── ms-catalogo-recursos/        # Microservicio de catálogo (sedes, consultorios N:1, médicos, horarios, bloqueos, servicios, equipos N:N)
-├── ms-reservas/                 # Microservicio de reservas (pacientes, turnos, validación de no colisión, pagos y notificaciones)
 ├── docker/                      # Scripts de inicialización: postgres/init-db.sql (seed data) y keycloak/realm-export.json
+├── scripts/                     # Suite de verificación E2E automatizada
 ├── docker-compose.yml           # Despliegue integral reproducible (Gateway, Microservicios, PostgreSQL y Keycloak)
+├── docker-compose.override.yml  # Puertos de desarrollo para debugging y consultas directas
 └── README.md                    # Documentación general de arquitectura y especificación del TPI
 ```
 
@@ -589,12 +594,12 @@ MediTurnos/
 Desde el directorio raíz `MediTurnos/`:
 ```bash
 # 1. Instalar la librería común reutilizable en el repositorio local (.m2)
-mvn -f mediturnos-common-lib/pom.xml clean install -DskipTests
+mvn -f backend/mediturnos-common-lib/pom.xml clean install -DskipTests
 
 # 2. Empaquetar los 3 servicios ejecutables (target/*.jar copiados por los Dockerfiles)
-mvn -f ms-catalogo-recursos/pom.xml clean package -DskipTests
-mvn -f ms-reservas/pom.xml clean package -DskipTests
-mvn -f api-gateway/pom.xml clean package -DskipTests
+mvn -f backend/ms-catalogo-recursos/pom.xml clean package -DskipTests
+mvn -f backend/ms-reservas/pom.xml clean package -DskipTests
+mvn -f backend/api-gateway/pom.xml clean package -DskipTests
 
 # 3. Iniciar todos los contenedores (PostgreSQL, Keycloak, Catálogo, Reservas y Gateway)
 docker compose up -d --build
