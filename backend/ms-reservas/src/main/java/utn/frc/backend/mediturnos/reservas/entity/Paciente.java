@@ -37,6 +37,9 @@ public class Paciente {
     @Column(name = "telefono_whatsapp", nullable = false, length = 40)
     private String telefonoWhatsapp;
 
+    @Column(length = 255)
+    private String direccion;
+
     @Column(name = "cantidad_penalizaciones", nullable = false)
     @Builder.Default
     private Integer cantidadPenalizaciones = 0;

@@ -5,6 +5,7 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import utn.frc.backend.mediturnos.common.enums.EstadoTurno;
+import utn.frc.backend.mediturnos.common.enums.ModalidadAtencion;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -25,6 +26,8 @@ public class TurnoResponseDTO {
     private Long servicioId;
     private Long consultorioId;
     private Long sedeId;
+    private ModalidadAtencion modalidad;
+    private String direccionDomicilio;
     private List<Long> equipamientosIds;
     private LocalDate fecha;
     private LocalTime horaInicio;

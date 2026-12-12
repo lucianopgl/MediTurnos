@@ -10,6 +10,7 @@ import utn.frc.backend.mediturnos.catalogo.repository.BloqueoProfesionalReposito
 import utn.frc.backend.mediturnos.catalogo.repository.HorarioProfesionalRepository;
 import utn.frc.backend.mediturnos.common.dto.CompatibilidadRecursoDTO;
 import utn.frc.backend.mediturnos.common.enums.DiaSemana;
+import utn.frc.backend.mediturnos.common.enums.ModalidadAtencion;
 import utn.frc.backend.mediturnos.common.exception.CoherenciaSedeException;
 import utn.frc.backend.mediturnos.common.exception.RecursoNoDisponibleException;
 import utn.frc.backend.mediturnos.common.exception.ReglaNegocioException;
@@ -78,14 +79,11 @@ public class CompatibilidadService {
         List<HorarioProfesional> horariosDia = horarioProfesionalRepository
                 .findByProfesionalIdAndDiaSemanaAndActivoTrue(profesionalId, diaSemana);
 
-        boolean dentroDePlantilla = horariosDia.stream().anyMatch(h ->
-                !horaInicio.isBefore(h.getHoraInicio()) && !horaFin.isAfter(h.getHoraFin())
-        );
-
-        if (!dentroDePlantilla) {
-            throw new ReglaNegocioException("El horario solicitado (" + diaSemana + " " + horaInicio
-                    + " a " + horaFin + ") se encuentra fuera de la plantilla semanal de atención del profesional");
-        }
+        HorarioProfesional horarioAplicable = horariosDia.stream()
+                .filter(h -> !horaInicio.isBefore(h.getHoraInicio()) && !horaFin.isAfter(h.getHoraFin()))
+                .findFirst()
+                .orElseThrow(() -> new ReglaNegocioException("El horario solicitado (" + diaSemana + " " + horaInicio
+                        + " a " + horaFin + ") se encuentra fuera de la plantilla semanal de atención del profesional"));
 
         // Verificar que no existan bloqueos de agenda en la fecha y franja solicitada
         List<BloqueoProfesional> solapamientosBloqueo = bloqueoProfesionalRepository
@@ -98,19 +96,52 @@ public class CompatibilidadService {
         }
 
         // =====================================================================
-        // REGLA RN-02: Estado operativo y coherencia de sede física
+        // REGLA RN-02: Modalidad, estado operativo y coherencia de sede física
         // =====================================================================
 
-        Consultorio consultorioFijo = profesional.getConsultorioFijo();
-        Sede sede = consultorioFijo.getSede();
+        ModalidadAtencion modalidad = horarioAplicable.getModalidad() != null
+                ? horarioAplicable.getModalidad()
+                : ModalidadAtencion.PRESENCIAL;
+
+        if (modalidad == ModalidadAtencion.DOMICILIO) {
+            if (!servicio.getEquipamientosRequeridos().isEmpty()) {
+                throw new CoherenciaSedeException("Incoherencia física de modalidad: el servicio '"
+                        + servicio.getNombre() + "' requiere equipamiento médico en sede y no puede realizarse a domicilio");
+            }
+
+            log.info("Compatibilidad de catálogo (DOMICILIO) validada exitosamente para profesionalId={}, servicioId={}",
+                    profesionalId, servicioId);
+
+            return CompatibilidadRecursoDTO.builder()
+                    .profesionalId(profesional.getId())
+                    .servicioId(servicio.getId())
+                    .duracionMinutos(servicio.getDuracionMinutos())
+                    .costo(servicio.getCosto())
+                    .modalidad(ModalidadAtencion.DOMICILIO)
+                    .sedeId(null)
+                    .sedeNombre(null)
+                    .consultorioFijoId(null)
+                    .consultorioCodigo(null)
+                    .equipamientosIds(List.of())
+                    .profesionalNombreCompleto(profesional.getNombre() + " " + profesional.getApellido())
+                    .profesionalEmail(profesional.getEmail())
+                    .profesionalTelefonoWhatsapp(profesional.getTelefonoWhatsapp())
+                    .build();
+        }
+
+        Consultorio consultorio = horarioAplicable.getConsultorio();
+        if (consultorio == null) {
+            throw new ReglaNegocioException("El bloque horario presencial no posee un consultorio asignado");
+        }
+        Sede sede = consultorio.getSede();
 
         if (Boolean.FALSE.equals(sede.getActiva())) {
             throw new RecursoNoDisponibleException("La sede '" + sede.getNombre() + "' se encuentra inactiva",
                     HttpStatus.CONFLICT);
         }
 
-        if (Boolean.FALSE.equals(consultorioFijo.getOperativo())) {
-            throw new RecursoNoDisponibleException("El consultorio fijo asignado '" + consultorioFijo.getCodigoNombre()
+        if (Boolean.FALSE.equals(consultorio.getOperativo())) {
+            throw new RecursoNoDisponibleException("El consultorio asignado '" + consultorio.getCodigoNombre()
                     + "' se encuentra en mantenimiento (no operativo)", HttpStatus.CONFLICT);
         }
 
@@ -120,7 +151,7 @@ public class CompatibilidadService {
                     if (!sede.getId().equals(eq.getSede().getId())) {
                         throw new CoherenciaSedeException("Incoherencia física: el equipamiento '" + eq.getNombre()
                                 + "' pertenece a la sede id=" + eq.getSede().getId()
-                                + ", mientras que el consultorio pertenece a la sede id=" + sede.getId());
+                                + ", mientras que el consultorio del horario pertenece a la sede id=" + sede.getId());
                     }
                     // Estado operativo
                     if (Boolean.FALSE.equals(eq.getOperativo())) {
@@ -132,16 +163,19 @@ public class CompatibilidadService {
                 .sorted()
                 .toList();
 
-        log.info("Compatibilidad de catálogo validada exitosamente para profesionalId={}, servicioId={}",
-                profesionalId, servicioId);
+        log.info("Compatibilidad de catálogo (PRESENCIAL) validada exitosamente para profesionalId={}, servicioId={}, consultorioId={}",
+                profesionalId, servicioId, consultorio.getId());
 
         return CompatibilidadRecursoDTO.builder()
                 .profesionalId(profesional.getId())
                 .servicioId(servicio.getId())
                 .duracionMinutos(servicio.getDuracionMinutos())
                 .costo(servicio.getCosto())
+                .modalidad(ModalidadAtencion.PRESENCIAL)
                 .sedeId(sede.getId())
-                .consultorioFijoId(consultorioFijo.getId())
+                .sedeNombre(sede.getNombre())
+                .consultorioFijoId(consultorio.getId())
+                .consultorioCodigo(consultorio.getCodigoNombre())
                 .equipamientosIds(equipamientosIds)
                 .profesionalNombreCompleto(profesional.getNombre() + " " + profesional.getApellido())
                 .profesionalEmail(profesional.getEmail())

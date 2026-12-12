@@ -3,6 +3,7 @@ package utn.frc.backend.mediturnos.catalogo.entity;
 import jakarta.persistence.*;
 import lombok.*;
 import utn.frc.backend.mediturnos.common.enums.DiaSemana;
+import utn.frc.backend.mediturnos.common.enums.ModalidadAtencion;
 
 import java.time.LocalTime;
 
@@ -32,6 +33,15 @@ public class HorarioProfesional {
 
     @Column(name = "hora_fin", nullable = false)
     private LocalTime horaFin;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    @Builder.Default
+    private ModalidadAtencion modalidad = ModalidadAtencion.PRESENCIAL;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "consultorio_id")
+    private Consultorio consultorio;
 
     @Column(nullable = false)
     @Builder.Default

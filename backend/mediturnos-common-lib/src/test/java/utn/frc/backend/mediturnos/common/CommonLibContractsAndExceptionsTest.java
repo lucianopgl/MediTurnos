@@ -12,6 +12,7 @@ import utn.frc.backend.mediturnos.common.dto.CompatibilidadRecursoDTO;
 import utn.frc.backend.mediturnos.common.dto.ErrorResponseDTO;
 import utn.frc.backend.mediturnos.common.enums.DiaSemana;
 import utn.frc.backend.mediturnos.common.enums.EstadoTurno;
+import utn.frc.backend.mediturnos.common.enums.ModalidadAtencion;
 import utn.frc.backend.mediturnos.common.exception.CoherenciaSedeException;
 import utn.frc.backend.mediturnos.common.exception.ColisionHorariaException;
 import utn.frc.backend.mediturnos.common.exception.EstadoTurnoInvalidoException;
@@ -70,16 +71,35 @@ class CommonLibContractsAndExceptionsTest {
                 .servicioId(2L)
                 .duracionMinutos(45)
                 .costo(new BigDecimal("32000.00"))
+                .modalidad(ModalidadAtencion.PRESENCIAL)
                 .sedeId(1L)
+                .sedeNombre("Sede Centro Córdoba")
                 .consultorioFijoId(1L)
+                .consultorioCodigo("Box 101 - Cardiología")
                 .equipamientosIds(List.of(1L, 2L))
                 .build();
 
         assertEquals(45, dto.getDuracionMinutos());
         assertEquals(new BigDecimal("32000.00"), dto.getCosto());
+        assertEquals(ModalidadAtencion.PRESENCIAL, dto.getModalidad());
         assertEquals(1L, dto.getSedeId());
+        assertEquals("Sede Centro Córdoba", dto.getSedeNombre());
         assertEquals(1L, dto.getConsultorioFijoId());
+        assertEquals("Box 101 - Cardiología", dto.getConsultorioCodigo());
         assertEquals(List.of(1L, 2L), dto.getEquipamientosIds());
+
+        CompatibilidadRecursoDTO domicilioDto = CompatibilidadRecursoDTO.builder()
+                .profesionalId(2L)
+                .servicioId(5L)
+                .duracionMinutos(30)
+                .costo(new BigDecimal("14000.00"))
+                .modalidad(ModalidadAtencion.DOMICILIO)
+                .equipamientosIds(List.of())
+                .build();
+
+        assertEquals(ModalidadAtencion.DOMICILIO, domicilioDto.getModalidad());
+        assertNull(domicilioDto.getSedeId());
+        assertNull(domicilioDto.getConsultorioFijoId());
     }
 
     @Test

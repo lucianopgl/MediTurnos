@@ -60,6 +60,7 @@ class PacienteServiceTest {
                 .apellido("Sánchez")
                 .email("Laura@test.com")
                 .telefonoWhatsapp("+5493515550888")
+                .direccion("Av. Colón 1280")
                 .build();
 
         PacienteResponseDTO response = pacienteService.registrarCuentaPaciente(request);
@@ -67,6 +68,7 @@ class PacienteServiceTest {
         assertEquals(5L, response.getId());
         assertEquals("kc-pac-uuid-001", response.getKeycloakSub());
         assertEquals("laura@test.com", response.getEmail());
+        assertEquals("Av. Colón 1280", response.getDireccion());
         assertEquals(0, response.getCantidadPenalizaciones());
         verify(keycloakAdminClient).crearUsuarioConRol(argThat(dto ->
                 "laura.pac".equals(dto.getUsername()) && "ROL_PACIENTE".equals(dto.getRoleName())));
@@ -140,9 +142,13 @@ class PacienteServiceTest {
         when(pacienteRepository.save(any(Paciente.class))).thenAnswer(inv -> inv.getArgument(0));
 
         PacienteResponseDTO updated = pacienteService.actualizarMiPerfil(
-                new PacientePerfilUpdateRequestDTO("+5493515559876"));
+                PacientePerfilUpdateRequestDTO.builder()
+                        .telefonoWhatsapp("+5493515559876")
+                        .direccion("Bv. San Juan 450")
+                        .build());
 
         assertEquals("+5493515559876", updated.getTelefonoWhatsapp());
+        assertEquals("Bv. San Juan 450", updated.getDireccion());
         SecurityContextHolder.clearContext();
     }
 }

@@ -96,6 +96,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/catalogo/profesionales").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/catalogo/profesionales/*").authenticated()
                         .requestMatchers(HttpMethod.PUT, "/api/catalogo/profesionales/*/servicios").hasAuthority("ROL_ADMIN")
+                        .requestMatchers(HttpMethod.PUT, "/api/catalogo/profesionales/*/consultorios").hasAnyAuthority("ROL_ADMIN", "ROL_PROFESIONAL")
                         .requestMatchers(HttpMethod.PUT, "/api/catalogo/profesionales/*").hasAuthority("ROL_ADMIN")
                         .requestMatchers(HttpMethod.PATCH, "/api/catalogo/profesionales/*/estado").hasAuthority("ROL_ADMIN")
                         .requestMatchers(HttpMethod.DELETE, "/api/catalogo/profesionales/*").hasAuthority("ROL_ADMIN")

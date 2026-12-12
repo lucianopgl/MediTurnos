@@ -88,6 +88,7 @@ public class ReactiveSecurityConfig {
                         .pathMatchers(HttpMethod.GET, "/api/catalogo/profesionales").authenticated()
                         .pathMatchers(HttpMethod.GET, "/api/catalogo/profesionales/*").authenticated()
                         .pathMatchers(HttpMethod.PUT, "/api/catalogo/profesionales/*/servicios").hasAuthority("ROL_ADMIN")
+                        .pathMatchers(HttpMethod.PUT, "/api/catalogo/profesionales/*/consultorios").hasAnyAuthority("ROL_ADMIN", "ROL_PROFESIONAL")
                         .pathMatchers(HttpMethod.PUT, "/api/catalogo/profesionales/*").hasAuthority("ROL_ADMIN")
                         .pathMatchers(HttpMethod.PATCH, "/api/catalogo/profesionales/*/estado").hasAuthority("ROL_ADMIN")
                         .pathMatchers(HttpMethod.DELETE, "/api/catalogo/profesionales/*").hasAuthority("ROL_ADMIN")

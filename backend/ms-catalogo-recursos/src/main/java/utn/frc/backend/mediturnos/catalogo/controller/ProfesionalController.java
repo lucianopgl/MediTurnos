@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.*;
 import utn.frc.backend.mediturnos.catalogo.dto.*;
 import utn.frc.backend.mediturnos.catalogo.service.ProfesionalService;
 import utn.frc.backend.mediturnos.common.dto.BloqueoAgendaRequestDTO;
+import utn.frc.backend.mediturnos.common.enums.ModalidadAtencion;
 
 import java.util.List;
 
@@ -28,8 +29,10 @@ public class ProfesionalController {
     public ResponseEntity<List<ProfesionalResponseDTO>> listarProfesionales(
             @RequestParam(required = false) Long especialidadId,
             @RequestParam(required = false) Long servicioId,
+            @RequestParam(required = false) Long sedeId,
+            @RequestParam(required = false) ModalidadAtencion modalidad,
             @RequestParam(required = false) Boolean activo) {
-        return ResponseEntity.ok(profesionalService.listarProfesionales(especialidadId, servicioId, activo));
+        return ResponseEntity.ok(profesionalService.listarProfesionales(especialidadId, servicioId, sedeId, modalidad, activo));
     }
 
     @GetMapping("/mi-perfil")
@@ -73,6 +76,14 @@ public class ProfesionalController {
             @PathVariable Long id,
             @Valid @RequestBody ProfesionalServiciosRequestDTO request) {
         ProfesionalResponseDTO actualizado = profesionalService.actualizarServiciosHabilitados(id, request.getServiciosIds());
+        return ResponseEntity.ok(actualizado);
+    }
+
+    @PutMapping("/{id}/consultorios")
+    public ResponseEntity<ProfesionalResponseDTO> actualizarConsultoriosAsignados(
+            @PathVariable Long id,
+            @Valid @RequestBody ProfesionalConsultoriosRequestDTO request) {
+        ProfesionalResponseDTO actualizado = profesionalService.actualizarConsultoriosAsignados(id, request.getConsultoriosIds());
         return ResponseEntity.ok(actualizado);
     }
 

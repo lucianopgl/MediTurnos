@@ -14,9 +14,11 @@ import utn.frc.backend.mediturnos.common.dto.BloqueoAgendaRequestDTO;
 import utn.frc.backend.mediturnos.common.dto.CompatibilidadRecursoDTO;
 import utn.frc.backend.mediturnos.common.enums.EstadoPago;
 import utn.frc.backend.mediturnos.common.enums.EstadoTurno;
+import utn.frc.backend.mediturnos.common.enums.ModalidadAtencion;
 import utn.frc.backend.mediturnos.common.enums.TipoAlertaNotificacion;
 import utn.frc.backend.mediturnos.common.exception.EstadoTurnoInvalidoException;
 import utn.frc.backend.mediturnos.common.exception.RecursoNoEncontradoException;
+import utn.frc.backend.mediturnos.common.exception.ReglaNegocioException;
 import utn.frc.backend.mediturnos.reservas.client.CatalogoClient;
 import utn.frc.backend.mediturnos.reservas.dto.*;
 import utn.frc.backend.mediturnos.reservas.entity.*;
@@ -60,12 +62,33 @@ public class TurnoService {
         );
 
         LocalTime horaFin = request.getHoraInicio().plusMinutes(compatibilidad.getDuracionMinutos());
+        ModalidadAtencion modalidad = compatibilidad.getModalidad() != null
+                ? compatibilidad.getModalidad()
+                : ModalidadAtencion.PRESENCIAL;
+
+        Long consultorioId = null;
+        Long sedeId = null;
+        String direccionDomicilio = null;
+
+        if (modalidad == ModalidadAtencion.DOMICILIO) {
+            direccionDomicilio = resolverDireccionDomicilio(request.getDireccionDomicilio(), null, paciente.getDireccion());
+            if (direccionDomicilio == null) {
+                throw new ReglaNegocioException(
+                        "Debe indicar una dirección de visita para turnos en modalidad a domicilio",
+                        HttpStatus.BAD_REQUEST,
+                        "DOMICILIO_DIRECCION_REQUERIDA"
+                );
+            }
+        } else {
+            consultorioId = compatibilidad.getConsultorioFijoId();
+            sedeId = compatibilidad.getSedeId();
+        }
 
         // 2. Validación de No Colisión Horaria Tripartita y de Paciente en schema_reservas (RN-03)
         validadorColisionService.validarNoColision(
                 paciente.getId(),
                 compatibilidad.getProfesionalId(),
-                compatibilidad.getConsultorioFijoId(),
+                consultorioId,
                 compatibilidad.getEquipamientosIds(),
                 request.getFecha(),
                 request.getHoraInicio(),
@@ -78,8 +101,10 @@ public class TurnoService {
                 .paciente(paciente)
                 .profesionalId(compatibilidad.getProfesionalId())
                 .servicioId(compatibilidad.getServicioId())
-                .consultorioId(compatibilidad.getConsultorioFijoId())
-                .sedeId(compatibilidad.getSedeId())
+                .consultorioId(consultorioId)
+                .sedeId(sedeId)
+                .modalidad(modalidad)
+                .direccionDomicilio(direccionDomicilio)
                 .fecha(request.getFecha())
                 .horaInicio(request.getHoraInicio())
                 .horaFin(horaFin)
@@ -97,8 +122,11 @@ public class TurnoService {
         Turno guardado = turnoRepository.save(turno);
 
         // 4. Despacho de Notificación Externa con Resiliencia (RN-08)
-        String mensaje = String.format("Reserva confirmada. Turno #%d para el %s a las %s hs. Monto a abonar: $%s.",
-                guardado.getId(), guardado.getFecha(), guardado.getHoraInicio(), guardado.getCostoAcordado());
+        String detalleUbicacion = modalidad == ModalidadAtencion.DOMICILIO
+                ? String.format(" Modalidad: A domicilio (%s).", direccionDomicilio)
+                : "";
+        String mensaje = String.format("Reserva confirmada. Turno #%d para el %s a las %s hs.%s Monto a abonar: $%s.",
+                guardado.getId(), guardado.getFecha(), guardado.getHoraInicio(), detalleUbicacion, guardado.getCostoAcordado());
         notificarConContactoProfesional(
                 guardado, paciente, TipoAlertaNotificacion.RESERVA, mensaje,
                 compatibilidad.getProfesionalEmail(),
@@ -300,12 +328,37 @@ public class TurnoService {
         );
 
         LocalTime nuevaHoraFin = request.getNuevaHoraInicio().plusMinutes(compatibilidad.getDuracionMinutos());
+        ModalidadAtencion nuevaModalidad = compatibilidad.getModalidad() != null
+                ? compatibilidad.getModalidad()
+                : ModalidadAtencion.PRESENCIAL;
+
+        Long nuevoConsultorioId = null;
+        Long nuevaSedeId = null;
+        String nuevaDireccionDomicilio = null;
+
+        if (nuevaModalidad == ModalidadAtencion.DOMICILIO) {
+            nuevaDireccionDomicilio = resolverDireccionDomicilio(
+                    request.getDireccionDomicilio(),
+                    turno.getDireccionDomicilio(),
+                    turno.getPaciente() != null ? turno.getPaciente().getDireccion() : null
+            );
+            if (nuevaDireccionDomicilio == null) {
+                throw new ReglaNegocioException(
+                        "Debe indicar una dirección de visita para reprogramar a un horario a domicilio",
+                        HttpStatus.BAD_REQUEST,
+                        "DOMICILIO_DIRECCION_REQUERIDA"
+                );
+            }
+        } else {
+            nuevoConsultorioId = compatibilidad.getConsultorioFijoId();
+            nuevaSedeId = compatibilidad.getSedeId();
+        }
 
         // 2. Revalidar no colisión horaria excluyendo este mismo turno
         validadorColisionService.validarNoColision(
                 turno.getPaciente().getId(),
                 compatibilidad.getProfesionalId(),
-                compatibilidad.getConsultorioFijoId(),
+                nuevoConsultorioId,
                 compatibilidad.getEquipamientosIds(),
                 request.getNuevaFecha(),
                 request.getNuevaHoraInicio(),
@@ -317,8 +370,10 @@ public class TurnoService {
         turno.setFecha(request.getNuevaFecha());
         turno.setHoraInicio(request.getNuevaHoraInicio());
         turno.setHoraFin(nuevaHoraFin);
-        turno.setConsultorioId(compatibilidad.getConsultorioFijoId());
-        turno.setSedeId(compatibilidad.getSedeId());
+        turno.setModalidad(nuevaModalidad);
+        turno.setDireccionDomicilio(nuevaDireccionDomicilio);
+        turno.setConsultorioId(nuevoConsultorioId);
+        turno.setSedeId(nuevaSedeId);
 
         // Actualizar colección de equipamientos de forma segura sin colisión de UK
         if (compatibilidad.getEquipamientosIds() != null) {
@@ -393,11 +448,11 @@ public class TurnoService {
     }
 
     /**
-     * Listar turnos con filtros dinámicos (pacienteId, profesionalId, sedeId, fecha, estado).
+     * Listar turnos con filtros dinámicos (pacienteId, profesionalId, sedeId, modalidad, fecha, estado).
      */
     @Transactional(readOnly = true)
     public List<TurnoResponseDTO> listarTurnos(Long pacienteId, Long profesionalId, Long sedeId,
-                                              LocalDate fecha, EstadoTurno estado) {
+                                              ModalidadAtencion modalidad, LocalDate fecha, EstadoTurno estado) {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         boolean esPaciente = auth != null && auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROL_PACIENTE"));
         boolean esAdmin = auth != null && auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROL_ADMIN"));
@@ -408,9 +463,22 @@ public class TurnoService {
             pacienteId = miPerfil.getId();
         }
 
-        Specification<Turno> spec = TurnoSpecifications.conFiltros(pacienteId, profesionalId, sedeId, fecha, estado);
+        Specification<Turno> spec = TurnoSpecifications.conFiltros(pacienteId, profesionalId, sedeId, modalidad, fecha, estado);
         List<Turno> turnos = turnoRepository.findAll(spec);
         return turnos.stream().map(this::mapToDTO).toList();
+    }
+
+    private String resolverDireccionDomicilio(String solicitada, String previa, String delPerfil) {
+        if (solicitada != null && !solicitada.isBlank()) {
+            return solicitada.trim();
+        }
+        if (previa != null && !previa.isBlank()) {
+            return previa.trim();
+        }
+        if (delPerfil != null && !delPerfil.isBlank()) {
+            return delPerfil.trim();
+        }
+        return null;
     }
 
     private Turno obtenerTurnoVerificandoAcceso(Long turnoId) {
@@ -492,6 +560,8 @@ public class TurnoService {
                 .servicioId(t.getServicioId())
                 .consultorioId(t.getConsultorioId())
                 .sedeId(t.getSedeId())
+                .modalidad(t.getModalidad() != null ? t.getModalidad() : ModalidadAtencion.PRESENCIAL)
+                .direccionDomicilio(t.getDireccionDomicilio())
                 .equipamientosIds(equipamientosIds)
                 .fecha(t.getFecha())
                 .horaInicio(t.getHoraInicio())

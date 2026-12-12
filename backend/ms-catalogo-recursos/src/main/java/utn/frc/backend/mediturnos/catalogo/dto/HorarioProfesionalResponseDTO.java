@@ -5,6 +5,7 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import utn.frc.backend.mediturnos.common.enums.DiaSemana;
+import utn.frc.backend.mediturnos.common.enums.ModalidadAtencion;
 
 import java.time.LocalTime;
 
@@ -19,5 +20,10 @@ public class HorarioProfesionalResponseDTO {
     private DiaSemana diaSemana;
     private LocalTime horaInicio;
     private LocalTime horaFin;
+    private ModalidadAtencion modalidad;
+    private Long consultorioId;
+    private String consultorioCodigo;
+    private Long sedeId;
+    private String sedeNombre;
     private Boolean activo;
 }

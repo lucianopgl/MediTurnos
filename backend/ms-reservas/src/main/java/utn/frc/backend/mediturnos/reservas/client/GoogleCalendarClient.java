@@ -11,6 +11,7 @@ import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
+import utn.frc.backend.mediturnos.common.enums.ModalidadAtencion;
 import utn.frc.backend.mediturnos.reservas.entity.Paciente;
 import utn.frc.backend.mediturnos.reservas.entity.Turno;
 
@@ -183,6 +184,11 @@ public class GoogleCalendarClient {
         evento.put("status", "confirmed");
         evento.put("summary", "Turno médico #" + turno.getId() + " — MediTurnos");
         evento.put("description", descripcion);
+        if (turno.getModalidad() == ModalidadAtencion.DOMICILIO
+                && turno.getDireccionDomicilio() != null
+                && !turno.getDireccionDomicilio().isBlank()) {
+            evento.put("location", "Atención a domicilio: " + turno.getDireccionDomicilio().trim());
+        }
         evento.put("start", Map.of("dateTime", inicio.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME), "timeZone", timeZone));
         evento.put("end", Map.of("dateTime", fin.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME), "timeZone", timeZone));
         evento.put("attendees", attendees);

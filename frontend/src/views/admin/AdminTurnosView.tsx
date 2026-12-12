@@ -16,9 +16,11 @@ import {
   TurnoStatusBadge,
   type DataTableColumn,
 } from '@/components/ui';
-import { formatArs, formatTimeShort, toLocalIsoDate } from '@/lib/scheduleUtils';
+import { formatArs, formatTimeShort, formatTurnoUbicacion, toLocalIsoDate } from '@/lib/scheduleUtils';
 import type { EstadoTurno } from '@/styles/designTokens';
 import type {
+  ConsultorioResponseDTO,
+  ModalidadAtencion,
   PacienteResponseDTO,
   ProfesionalResponseDTO,
   SedeResponseDTO,
@@ -43,12 +45,13 @@ const ESTADO_OPTIONS = [
 export function AdminTurnosView() {
   const [turnos, setTurnos] = useState<TurnoResponseDTO[]>([]);
   const [sedes, setSedes] = useState<SedeResponseDTO[]>([]);
+  const [consultorios, setConsultorios] = useState<ConsultorioResponseDTO[]>([]);
   const [profesionales, setProfesionales] = useState<ProfesionalResponseDTO[]>([]);
   const [servicios, setServicios] = useState<ServicioResponseDTO[]>([]);
 
   const [viewMode, setViewMode] = useState<AdminTurnosViewMode>('semanal');
   const [pacienteSearch, setPacienteSearch] = useState('');
-  const [sedeFilter, setSedeFilter] = useState('');
+  const [ubicacionFilter, setUbicacionFilter] = useState('');
   const [profFilter, setProfFilter] = useState('');
   const [servicioFilter, setServicioFilter] = useState('');
   const [fechaFilter, setFechaFilter] = useState('');
@@ -73,14 +76,22 @@ export function AdminTurnosView() {
     setLoading(true);
     setErrorBanner(null);
     try {
-      const [turnosD, sedesD, profsD, servsD] = await Promise.all([
+      const sedeIdParam = ubicacionFilter.startsWith('SEDE:')
+        ? Number(ubicacionFilter.slice(5))
+        : undefined;
+      const modalidadParam: ModalidadAtencion | undefined =
+        ubicacionFilter === 'DOMICILIO' ? 'DOMICILIO' : undefined;
+
+      const [turnosD, sedesD, consD, profsD, servsD] = await Promise.all([
         reservasApi.listarTurnos({
-          sedeId: sedeFilter ? Number(sedeFilter) : undefined,
+          sedeId: sedeIdParam,
+          modalidad: modalidadParam,
           profesionalId: profFilter ? Number(profFilter) : undefined,
           fecha: fechaFilter || undefined,
           estado: (estadoFilter as EstadoTurno) || undefined,
         }),
         catalogoApi.listarSedes(),
+        catalogoApi.listarConsultorios(),
         catalogoApi.listarProfesionales(),
         catalogoApi.listarServicios(),
       ]);
@@ -90,6 +101,7 @@ export function AdminTurnosView() {
         ),
       );
       setSedes(sedesD);
+      setConsultorios(consD);
       setProfesionales(profsD);
       setServicios(servsD);
     } catch (err) {
@@ -97,7 +109,7 @@ export function AdminTurnosView() {
     } finally {
       setLoading(false);
     }
-  }, [sedeFilter, profFilter, fechaFilter, estadoFilter]);
+  }, [ubicacionFilter, profFilter, fechaFilter, estadoFilter]);
 
   useEffect(() => {
     void cargar();
@@ -106,27 +118,48 @@ export function AdminTurnosView() {
   const profMap = useMemo(() => new Map(profesionales.map((p) => [p.id, p])), [profesionales]);
   const servMap = useMemo(() => new Map(servicios.map((s) => [s.id, s])), [servicios]);
   const sedeMap = useMemo(() => new Map(sedes.map((s) => [s.id, s])), [sedes]);
+  const consultorioMap = useMemo(
+    () => new Map(consultorios.map((c) => [c.id, c])),
+    [consultorios],
+  );
 
   const profesionalesFiltrados = useMemo(() => {
-    const list = sedeFilter
-      ? profesionales.filter((p) => String(p.sedeId) === sedeFilter)
-      : profesionales;
+    const list =
+      ubicacionFilter === 'DOMICILIO'
+        ? profesionales.filter((p) => p.atiendeDomicilio)
+        : ubicacionFilter.startsWith('SEDE:')
+          ? profesionales.filter((p) =>
+              (p.consultorios ?? []).some(
+                (c) => String(c.sedeId) === ubicacionFilter.slice(5),
+              ),
+            )
+          : profesionales;
     return [...list].sort((a, b) =>
       `${a.nombre} ${a.apellido}`.localeCompare(`${b.nombre} ${b.apellido}`, 'es'),
     );
-  }, [profesionales, sedeFilter]);
+  }, [profesionales, ubicacionFilter]);
 
   const serviciosOrdenados = useMemo(
     () => [...servicios].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')),
     [servicios],
   );
 
-  const handleSedeChange = (nextSedeId: string) => {
-    setSedeFilter(nextSedeId);
-    if (nextSedeId && profFilter) {
+  const handleUbicacionChange = (nextUbicacion: string) => {
+    setUbicacionFilter(nextUbicacion);
+    if (nextUbicacion && profFilter) {
       const selectedProf = profMap.get(Number(profFilter));
-      if (selectedProf && String(selectedProf.sedeId) !== nextSedeId) {
-        setProfFilter('');
+      if (selectedProf) {
+        const matches =
+          nextUbicacion === 'DOMICILIO'
+            ? selectedProf.atiendeDomicilio
+            : nextUbicacion.startsWith('SEDE:')
+              ? (selectedProf.consultorios ?? []).some(
+                  (c) => String(c.sedeId) === nextUbicacion.slice(5),
+                )
+              : true;
+        if (!matches) {
+          setProfFilter('');
+        }
       }
     }
   };
@@ -155,7 +188,7 @@ export function AdminTurnosView() {
 
   const hasActiveFilters = Boolean(
     pacienteSearch.trim() ||
-      sedeFilter ||
+      ubicacionFilter ||
       profFilter ||
       servicioFilter ||
       fechaFilter ||
@@ -165,7 +198,7 @@ export function AdminTurnosView() {
 
   const clearAllFilters = () => {
     setPacienteSearch('');
-    setSedeFilter('');
+    setUbicacionFilter('');
     setProfFilter('');
     setServicioFilter('');
     setFechaFilter('');
@@ -248,7 +281,7 @@ export function AdminTurnosView() {
       },
       {
         key: 'prof',
-        header: 'Profesional & Servicio',
+        header: 'Profesional & Ubicación',
         render: (t) => {
           const prof = profMap.get(t.profesionalId);
           const serv = servMap.get(t.servicioId);
@@ -257,7 +290,7 @@ export function AdminTurnosView() {
               <div className="font-medium text-ink">{serv?.nombre ?? 'Consulta médica'}</div>
               <div className="text-caption text-muted">
                 {prof ? `${prof.nombre} ${prof.apellido}` : 'Profesional asignado'} ·{' '}
-                {sedeMap.get(t.sedeId)?.nombre ?? 'Sede médica'}
+                {formatTurnoUbicacion(t, sedeMap, consultorioMap)}
               </div>
             </div>
           );
@@ -300,6 +333,7 @@ export function AdminTurnosView() {
       profMap,
       servMap,
       sedeMap,
+      consultorioMap,
       openPagoModal,
     ],
   );
@@ -365,12 +399,13 @@ export function AdminTurnosView() {
             onChange={(e) => setPacienteSearch(e.target.value)}
           />
           <Select
-            label="Sede"
-            value={sedeFilter}
-            onChange={(e) => handleSedeChange(e.target.value)}
+            label="Ubicación / Sede"
+            value={ubicacionFilter}
+            onChange={(e) => handleUbicacionChange(e.target.value)}
             options={[
-              { value: '', label: 'Todas las sedes' },
-              ...sedes.map((s) => ({ value: String(s.id), label: s.nombre })),
+              { value: '', label: 'Todas las ubicaciones' },
+              { value: 'DOMICILIO', label: 'A domicilio' },
+              ...sedes.map((s) => ({ value: `SEDE:${s.id}`, label: s.nombre })),
             ]}
           />
           <Select
@@ -468,14 +503,7 @@ export function AdminTurnosView() {
             const profName = prof ? `${prof.nombre} ${prof.apellido}` : 'Profesional asignado';
             return `${serv?.nombre ?? 'Consulta médica'} · ${profName}`;
           }}
-          getLocationLabel={(t) => {
-            const prof = profMap.get(t.profesionalId);
-            const sedeName = sedeMap.get(t.sedeId)?.nombre ?? '';
-            if (sedeName && prof?.consultorioCodigo) {
-              return `${sedeName} · ${prof.consultorioCodigo}`;
-            }
-            return sedeName;
-          }}
+          getLocationLabel={(t) => formatTurnoUbicacion(t, sedeMap, consultorioMap)}
           renderDetailActions={(t) => (
             <div className="flex flex-wrap items-center gap-2">
               <Button

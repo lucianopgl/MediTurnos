@@ -20,6 +20,7 @@ public class PacienteResponseDTO {
     private String apellido;
     private String email;
     private String telefonoWhatsapp;
+    private String direccion;
     private Integer cantidadPenalizaciones;
     private Boolean activo;
     private LocalDateTime fechaAlta;

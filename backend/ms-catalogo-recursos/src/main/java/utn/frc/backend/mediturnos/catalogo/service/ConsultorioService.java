@@ -13,13 +13,17 @@ import utn.frc.backend.mediturnos.catalogo.entity.Profesional;
 import utn.frc.backend.mediturnos.catalogo.entity.Sede;
 import utn.frc.backend.mediturnos.catalogo.entity.Servicio;
 import utn.frc.backend.mediturnos.catalogo.repository.ConsultorioRepository;
+import utn.frc.backend.mediturnos.catalogo.repository.HorarioProfesionalRepository;
 import utn.frc.backend.mediturnos.catalogo.repository.ProfesionalRepository;
 import utn.frc.backend.mediturnos.common.exception.CoherenciaSedeException;
 import utn.frc.backend.mediturnos.common.exception.RecursoNoDisponibleException;
 import utn.frc.backend.mediturnos.common.exception.RecursoNoEncontradoException;
 import utn.frc.backend.mediturnos.common.exception.ReglaNegocioException;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -29,6 +33,7 @@ public class ConsultorioService {
     private final ConsultorioRepository consultorioRepository;
     private final SedeService sedeService;
     private final ProfesionalRepository profesionalRepository;
+    private final HorarioProfesionalRepository horarioProfesionalRepository;
 
     @Transactional
     public ConsultorioResponseDTO registrarConsultorio(ConsultorioRequestDTO request) {
@@ -76,11 +81,14 @@ public class ConsultorioService {
         }
 
         if (cambiaSede) {
-            List<Profesional> profesionales = profesionalRepository.findAllWithFullDetailsByConsultorioFijoId(id);
+            List<Profesional> profesionales = profesionalRepository.findAllWithFullDetailsByConsultorioId(id);
             for (Profesional profesional : profesionales) {
+                Set<Long> sedesDespuesDeMover = profesional.getConsultoriosAsignados().stream()
+                        .map(c -> id.equals(c.getId()) ? nuevaSede.getId() : c.getSede().getId())
+                        .collect(Collectors.toSet());
                 for (Servicio servicio : profesional.getServiciosHabilitados()) {
                     for (Equipamiento equipamiento : servicio.getEquipamientosRequeridos()) {
-                        if (!nuevaSede.getId().equals(equipamiento.getSede().getId())) {
+                        if (!sedesDespuesDeMover.contains(equipamiento.getSede().getId())) {
                             throw new CoherenciaSedeException("Incoherencia física de sede: el profesional '"
                                     + profesional.getNombre() + " " + profesional.getApellido()
                                     + "' realiza el servicio '" + servicio.getNombre()
@@ -121,9 +129,10 @@ public class ConsultorioService {
             );
         }
 
-        if (profesionalRepository.existsByConsultorioFijoId(id)) {
+        if (profesionalRepository.existsByConsultoriosAsignadosId(id)
+                || horarioProfesionalRepository.existsByConsultorioId(id)) {
             throw new RecursoNoDisponibleException(
-                    "No se puede eliminar físicamente el consultorio porque tiene profesionales asignados como consultorio fijo",
+                    "No se puede eliminar físicamente el consultorio porque tiene profesionales o bloques horarios asociados",
                     HttpStatus.CONFLICT,
                     "INTEGRIDAD_CATALOGO"
             );
@@ -153,6 +162,19 @@ public class ConsultorioService {
     public Consultorio buscarEntidadPorId(Long id) {
         return consultorioRepository.findById(id)
                 .orElseThrow(() -> new RecursoNoEncontradoException("No se encontró el consultorio con id: " + id));
+    }
+
+    @Transactional(readOnly = true)
+    public List<Consultorio> buscarEntidadesPorIds(Collection<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return List.of();
+        }
+        Set<Long> uniqueIds = Set.copyOf(ids);
+        List<Consultorio> encontrados = consultorioRepository.findAllByIdIn(uniqueIds);
+        if (encontrados.size() != uniqueIds.size()) {
+            throw new RecursoNoEncontradoException("Uno o más identificadores de consultorio no existen en el catálogo");
+        }
+        return encontrados;
     }
 
     public ConsultorioResponseDTO mapToDTO(Consultorio consultorio) {

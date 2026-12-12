@@ -121,7 +121,7 @@ export function AdminCatalogoView() {
   const [profUsername, setProfUsername] = useState('');
   const [profPassword, setProfPassword] = useState('');
   const [profEspId, setProfEspId] = useState('');
-  const [profConsId, setProfConsId] = useState('');
+  const [profConsIds, setProfConsIds] = useState<number[]>([]);
   const [profMatricula, setProfMatricula] = useState('');
   const [profNombre, setProfNombre] = useState('');
   const [profApellido, setProfApellido] = useState('');
@@ -159,9 +159,6 @@ export function AdminCatalogoView() {
       if (espD[0]) {
         setServEspId((prev) => prev || String(espD[0].id));
         setProfEspId((prev) => prev || String(espD[0].id));
-      }
-      if (consD[0]) {
-        setProfConsId((prev) => prev || String(consD[0].id));
       }
     } catch (err) {
       setErrorBanner(formatApiError(err));
@@ -263,7 +260,7 @@ export function AdminCatalogoView() {
       setProfUsername('');
       setProfPassword('');
       setProfEspId(especialidades[0] ? String(especialidades[0].id) : '');
-      setProfConsId(consultorios[0] ? String(consultorios[0].id) : '');
+      setProfConsIds([]);
       setProfMatricula('');
       setProfNombre('');
       setProfApellido('');
@@ -330,7 +327,7 @@ export function AdminCatalogoView() {
     setSuccessMsg(null);
     setEditingId(p.id);
     setProfEspId(String(p.especialidadId));
-    setProfConsId(String(p.consultorioFijoId));
+    setProfConsIds((p.consultorios ?? []).map((c) => c.id));
     setProfMatricula(p.matricula);
     setProfNombre(p.nombre);
     setProfApellido(p.apellido);
@@ -425,18 +422,26 @@ export function AdminCatalogoView() {
   const filteredProfesionales = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return profesionales.filter((p) => {
-      if (sedeFilter && String(p.sedeId) !== sedeFilter) return false;
+      if (sedeFilter && !(p.consultorios ?? []).some((c) => String(c.sedeId) === sedeFilter)) {
+        return false;
+      }
       if (especialidadFilter && String(p.especialidadId) !== especialidadFilter) return false;
       if (estadoFilter === 'activo' && !p.activo) return false;
       if (estadoFilter === 'inactivo' && p.activo) return false;
       if (q) {
         const full = `${p.nombre} ${p.apellido}`.toLowerCase();
+        const consMatch = (p.consultorios ?? []).some(
+          (c) =>
+            c.sedeNombre.toLowerCase().includes(q) ||
+            c.codigoNombre.toLowerCase().includes(q),
+        );
+        const domMatch = p.atiendeDomicilio && 'domicilio'.includes(q);
         const match =
           full.includes(q) ||
           p.matricula.toLowerCase().includes(q) ||
           p.email.toLowerCase().includes(q) ||
-          p.sedeNombre.toLowerCase().includes(q) ||
-          p.consultorioCodigo.toLowerCase().includes(q) ||
+          consMatch ||
+          domMatch ||
           p.especialidadNombre.toLowerCase().includes(q);
         if (!match) return false;
       }
@@ -691,7 +696,7 @@ export function AdminCatalogoView() {
         if (esEdicion) {
           await catalogoApi.actualizarProfesional(editingId, {
             especialidadId: Number(profEspId),
-            consultorioFijoId: Number(profConsId),
+            consultoriosIds: profConsIds,
             matricula: profMatricula.trim(),
             nombre: profNombre.trim(),
             apellido: profApellido.trim(),
@@ -705,7 +710,7 @@ export function AdminCatalogoView() {
             username: profUsername.trim() || undefined,
             password: profPassword,
             especialidadId: Number(profEspId),
-            consultorioFijoId: Number(profConsId),
+            consultoriosIds: profConsIds,
             matricula: profMatricula.trim(),
             nombre: profNombre.trim(),
             apellido: profApellido.trim(),
@@ -715,7 +720,7 @@ export function AdminCatalogoView() {
             serviciosIds: profServIds,
           });
           setSuccessMsg(
-            'Profesional registrado con cuenta de acceso habilitada y vinculado a su consultorio fijo.',
+            'Profesional registrado con cuenta de acceso habilitada.',
           );
         }
       }
@@ -884,7 +889,7 @@ export function AdminCatalogoView() {
                 id: c.id,
                 label: `Consultorio "${c.codigoNombre}"`,
                 detalleCascada:
-                  'Solo se permite eliminar si no tiene profesionales asignados como consultorio fijo.',
+                  'Solo se permite eliminar si no tiene profesionales ni bloques horarios asociados.',
               });
             }}
           >
@@ -1115,8 +1120,20 @@ export function AdminCatalogoView() {
     { key: 'esp', header: 'Especialidad', render: (p) => p.especialidadNombre },
     {
       key: 'cons',
-      header: 'Sede y Consultorio',
-      render: (p) => `${p.sedeNombre} · ${p.consultorioCodigo}`,
+      header: 'Ubicaciones y Modalidad',
+      render: (p) => (
+        <div className="flex flex-wrap gap-1">
+          {(p.consultorios ?? []).map((c) => (
+            <Badge key={c.id} variant="neutral">
+              {c.sedeNombre} · {c.codigoNombre}
+            </Badge>
+          ))}
+          {p.atiendeDomicilio && <Badge variant="accent">A domicilio</Badge>}
+          {(p.consultorios ?? []).length === 0 && !p.atiendeDomicilio && (
+            <span className="text-caption text-muted">Sin ubicaciones</span>
+          )}
+        </div>
+      ),
     },
     {
       key: 'servs',
@@ -1652,16 +1669,25 @@ export function AdminCatalogoView() {
                   options={especialidades.map((e) => ({ value: String(e.id), label: e.nombre }))}
                 />
               </div>
-              <Select
-                label="Consultorio asignado"
-                required
-                value={profConsId}
-                onChange={(e) => setProfConsId(e.target.value)}
-                options={consultorios.map((c) => ({
-                  value: String(c.id),
-                  label: `${c.sedeNombre} · ${c.codigoNombre}`,
-                }))}
-              />
+              <div className="space-y-2">
+                <div className="text-body-sm font-medium text-ink">
+                  Consultorios asignados (opcional: dejá vacío si solo atiende a domicilio)
+                </div>
+                <div className="grid max-h-40 grid-cols-1 gap-2 overflow-y-auto rounded-md border border-hairline p-3 sm:grid-cols-2">
+                  {consultorios.map((c) => (
+                    <label key={c.id} className="flex items-center gap-2 text-body-sm text-body">
+                      <input
+                        type="checkbox"
+                        checked={profConsIds.includes(c.id)}
+                        onChange={() => setProfConsIds((prev) => toggleArrayId(prev, c.id))}
+                      />
+                      <span>
+                        {c.sedeNombre} · {c.codigoNombre}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </div>
               <div className="space-y-2">
                 <div className="text-body-sm font-medium text-ink">Servicios habilitados</div>
                 <div className="grid max-h-40 grid-cols-1 gap-2 overflow-y-auto rounded-md border border-hairline p-3 sm:grid-cols-2">

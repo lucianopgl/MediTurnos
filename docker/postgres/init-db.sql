@@ -46,7 +46,6 @@ CREATE TABLE IF NOT EXISTS schema_catalogo.profesionales (
     id BIGSERIAL PRIMARY KEY,
     keycloak_sub VARCHAR(64) NOT NULL UNIQUE,
     especialidad_id BIGINT NOT NULL REFERENCES schema_catalogo.especialidades(id),
-    consultorio_fijo_id BIGINT NOT NULL REFERENCES schema_catalogo.consultorios(id),
     matricula VARCHAR(50) NOT NULL UNIQUE,
     nombre VARCHAR(100) NOT NULL,
     apellido VARCHAR(100) NOT NULL,
@@ -55,14 +54,28 @@ CREATE TABLE IF NOT EXISTS schema_catalogo.profesionales (
     activo BOOLEAN NOT NULL DEFAULT TRUE
 );
 
+CREATE TABLE IF NOT EXISTS schema_catalogo.profesional_consultorios (
+    id BIGSERIAL PRIMARY KEY,
+    profesional_id BIGINT NOT NULL REFERENCES schema_catalogo.profesionales(id) ON DELETE CASCADE,
+    consultorio_id BIGINT NOT NULL REFERENCES schema_catalogo.consultorios(id),
+    CONSTRAINT uk_profesional_consultorio UNIQUE (profesional_id, consultorio_id)
+);
+
 CREATE TABLE IF NOT EXISTS schema_catalogo.horarios_profesional (
     id BIGSERIAL PRIMARY KEY,
     profesional_id BIGINT NOT NULL REFERENCES schema_catalogo.profesionales(id),
     dia_semana VARCHAR(20) NOT NULL,
     hora_inicio TIME NOT NULL,
     hora_fin TIME NOT NULL,
+    modalidad VARCHAR(20) NOT NULL DEFAULT 'PRESENCIAL',
+    consultorio_id BIGINT REFERENCES schema_catalogo.consultorios(id),
     activo BOOLEAN NOT NULL DEFAULT TRUE,
-    CONSTRAINT chk_horario_rango CHECK (hora_fin > hora_inicio)
+    CONSTRAINT chk_horario_rango CHECK (hora_fin > hora_inicio),
+    CONSTRAINT chk_horario_modalidad CHECK (modalidad IN ('PRESENCIAL', 'DOMICILIO')),
+    CONSTRAINT chk_horario_modalidad_consultorio CHECK (
+        (modalidad = 'PRESENCIAL' AND consultorio_id IS NOT NULL)
+        OR (modalidad = 'DOMICILIO' AND consultorio_id IS NULL)
+    )
 );
 
 CREATE TABLE IF NOT EXISTS schema_catalogo.bloqueos_profesional (
@@ -107,8 +120,17 @@ CREATE TABLE IF NOT EXISTS schema_catalogo.servicio_equipamientos (
     CONSTRAINT uk_servicio_equipamiento UNIQUE (servicio_id, equipamiento_id)
 );
 
+CREATE INDEX IF NOT EXISTS idx_prof_consultorios_prof
+    ON schema_catalogo.profesional_consultorios(profesional_id);
+
+CREATE INDEX IF NOT EXISTS idx_prof_consultorios_cons
+    ON schema_catalogo.profesional_consultorios(consultorio_id);
+
 CREATE INDEX IF NOT EXISTS idx_horarios_prof_dia
     ON schema_catalogo.horarios_profesional(profesional_id, dia_semana, activo);
+
+CREATE INDEX IF NOT EXISTS idx_horarios_consultorio
+    ON schema_catalogo.horarios_profesional(consultorio_id);
 
 CREATE INDEX IF NOT EXISTS idx_bloqueos_prof_fecha
     ON schema_catalogo.bloqueos_profesional(profesional_id, fecha);
@@ -126,6 +148,7 @@ CREATE TABLE IF NOT EXISTS schema_reservas.pacientes (
     apellido VARCHAR(100) NOT NULL,
     email VARCHAR(150) NOT NULL UNIQUE,
     telefono_whatsapp VARCHAR(40) NOT NULL,
+    direccion VARCHAR(255),
     cantidad_penalizaciones INT NOT NULL DEFAULT 0 CHECK (cantidad_penalizaciones >= 0),
     activo BOOLEAN NOT NULL DEFAULT TRUE,
     fecha_alta TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -136,8 +159,10 @@ CREATE TABLE IF NOT EXISTS schema_reservas.turnos (
     paciente_id BIGINT NOT NULL REFERENCES schema_reservas.pacientes(id),
     profesional_id BIGINT NOT NULL,
     servicio_id BIGINT NOT NULL,
-    consultorio_id BIGINT NOT NULL,
-    sede_id BIGINT NOT NULL,
+    consultorio_id BIGINT,
+    sede_id BIGINT,
+    modalidad VARCHAR(20) NOT NULL DEFAULT 'PRESENCIAL',
+    direccion_domicilio VARCHAR(255),
     fecha DATE NOT NULL,
     hora_inicio TIME NOT NULL,
     hora_fin TIME NOT NULL,
@@ -147,6 +172,11 @@ CREATE TABLE IF NOT EXISTS schema_reservas.turnos (
     fecha_creacion TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     fecha_actualizacion TIMESTAMP,
     CONSTRAINT chk_turno_rango CHECK (hora_fin > hora_inicio),
+    CONSTRAINT chk_turno_modalidad CHECK (modalidad IN ('PRESENCIAL', 'DOMICILIO')),
+    CONSTRAINT chk_turno_modalidad_ubicacion CHECK (
+        (modalidad = 'PRESENCIAL' AND sede_id IS NOT NULL AND consultorio_id IS NOT NULL)
+        OR (modalidad = 'DOMICILIO' AND sede_id IS NULL AND consultorio_id IS NULL)
+    ),
     CONSTRAINT chk_turno_estado CHECK (estado IN (
         'RESERVADO',
         'CONFIRMADO',
@@ -237,7 +267,8 @@ INSERT INTO schema_catalogo.servicios (id, especialidad_id, nombre, descripcion,
     (1, 1, 'Consulta Cardiológica con Electrocardiograma', 'Evaluación clínica cardiológica con ECG de 12 derivaciones', 30, 15000.00, TRUE),
     (2, 1, 'Ecocardiograma Doppler Color Completo', 'Estudio ecocardiográfico transtorácico con Doppler y sincronización ECG', 45, 32000.00, TRUE),
     (3, 1, 'Colocación de Holter 24 Horas', 'Monitoreo ambulatorio continuo de ritmo cardíaco (requiere equipo en mantenimiento para CV-03)', 20, 25000.00, TRUE),
-    (4, 3, 'Consulta de Clínica Médica General', 'Consulta médica ambulatoria sin requerimiento de equipamiento adicional', 30, 12000.00, TRUE)
+    (4, 3, 'Consulta de Clínica Médica General', 'Consulta médica ambulatoria sin requerimiento de equipamiento adicional', 30, 12000.00, TRUE),
+    (5, 1, 'Consulta Cardiológica Clínica', 'Control cardiológico ambulatorio o domiciliario sin equipamiento fijo', 30, 14000.00, TRUE)
 ON CONFLICT (id) DO NOTHING;
 
 -- 6. Relación N:N Servicio <-> Equipamientos Requeridos
@@ -252,10 +283,18 @@ INSERT INTO schema_catalogo.servicio_equipamientos (id, servicio_id, equipamient
 ON CONFLICT (id) DO NOTHING;
 
 -- 7. Profesionales de la Salud (Sincronizados con UUIDs de Keycloak en realm-export.json)
--- Dr. Carlos González (id=1) y Dra. Laura Martínez (id=2) COMPARTEN el Consultorio Fijo id=1 (Box 101)
-INSERT INTO schema_catalogo.profesionales (id, keycloak_sub, especialidad_id, consultorio_fijo_id, matricula, nombre, apellido, email, telefono_whatsapp, activo) VALUES
-    (1, '00000000-0000-0000-0000-000000000002', 1, 1, 'MP-34501', 'Carlos', 'González', 'dr.gonzalez@mediturnos.com.ar', '+5493515550301', TRUE),
-    (2, '00000000-0000-0000-0000-000000000003', 1, 1, 'MP-38920', 'Laura', 'Martínez', 'dra.martinez@mediturnos.com.ar', '+5493515550302', TRUE)
+INSERT INTO schema_catalogo.profesionales (id, keycloak_sub, especialidad_id, matricula, nombre, apellido, email, telefono_whatsapp, activo) VALUES
+    (1, '00000000-0000-0000-0000-000000000002', 1, 'MP-34501', 'Carlos', 'González', 'dr.gonzalez@mediturnos.com.ar', '+5493515550301', TRUE),
+    (2, '00000000-0000-0000-0000-000000000003', 1, 'MP-38920', 'Laura', 'Martínez', 'dra.martinez@mediturnos.com.ar', '+5493515550302', TRUE)
+ON CONFLICT (id) DO NOTHING;
+
+-- 7b. Consultorios Asignados por Profesional (Relación N:N)
+-- Ambos profesionales comparten Box 101 en Sede Centro (CV-02) y también atienden en Box 201 de Sede Cerro
+INSERT INTO schema_catalogo.profesional_consultorios (id, profesional_id, consultorio_id) VALUES
+    (1, 1, 1),
+    (2, 1, 4),
+    (3, 2, 1),
+    (4, 2, 4)
 ON CONFLICT (id) DO NOTHING;
 
 -- 8. Servicios Habilitados por Profesional (N:N)
@@ -264,21 +303,23 @@ INSERT INTO schema_catalogo.profesional_servicios (id, profesional_id, servicio_
     (2, 1, 2),
     (3, 1, 3),
     (4, 2, 1),
-    (5, 2, 2)
+    (5, 2, 2),
+    (6, 1, 5),
+    (7, 2, 5)
 ON CONFLICT (id) DO NOTHING;
 
--- 9. Plantillas Horarias Semanales de los Profesionales (RN-01)
-INSERT INTO schema_catalogo.horarios_profesional (id, profesional_id, dia_semana, hora_inicio, hora_fin, activo) VALUES
-    (1, 1, 'LUNES',     '08:00:00', '14:00:00', TRUE),
-    (2, 1, 'MARTES',    '08:00:00', '14:00:00', TRUE),
-    (3, 1, 'MIERCOLES', '08:00:00', '14:00:00', TRUE),
-    (4, 1, 'JUEVES',    '08:00:00', '14:00:00', TRUE),
-    (5, 1, 'VIERNES',   '08:00:00', '14:00:00', TRUE),
-    (6, 2, 'LUNES',     '09:00:00', '15:00:00', TRUE),
-    (7, 2, 'MARTES',    '09:00:00', '15:00:00', TRUE),
-    (8, 2, 'MIERCOLES', '09:00:00', '15:00:00', TRUE),
-    (9, 2, 'JUEVES',    '09:00:00', '15:00:00', TRUE),
-    (10, 2, 'VIERNES',  '09:00:00', '15:00:00', TRUE)
+-- 9. Plantillas Horarias Semanales de los Profesionales por Sede/Consultorio o Domicilio (RN-01)
+INSERT INTO schema_catalogo.horarios_profesional (id, profesional_id, dia_semana, hora_inicio, hora_fin, modalidad, consultorio_id, activo) VALUES
+    (1,  1, 'LUNES',     '08:00:00', '14:00:00', 'PRESENCIAL', 1,    TRUE),
+    (2,  1, 'MARTES',    '08:00:00', '14:00:00', 'PRESENCIAL', 1,    TRUE),
+    (3,  1, 'MIERCOLES', '08:00:00', '14:00:00', 'PRESENCIAL', 1,    TRUE),
+    (4,  1, 'JUEVES',    '09:00:00', '13:00:00', 'PRESENCIAL', 4,    TRUE),
+    (5,  1, 'VIERNES',   '09:00:00', '13:00:00', 'DOMICILIO',  NULL, TRUE),
+    (6,  2, 'LUNES',     '09:00:00', '15:00:00', 'PRESENCIAL', 1,    TRUE),
+    (7,  2, 'MARTES',    '09:00:00', '14:00:00', 'DOMICILIO',  NULL, TRUE),
+    (8,  2, 'MIERCOLES', '09:00:00', '15:00:00', 'PRESENCIAL', 1,    TRUE),
+    (9,  2, 'JUEVES',    '09:00:00', '14:00:00', 'DOMICILIO',  NULL, TRUE),
+    (10, 2, 'VIERNES',   '09:00:00', '14:00:00', 'PRESENCIAL', 4,    TRUE)
 ON CONFLICT (id) DO NOTHING;
 
 -- =============================================================================
@@ -286,9 +327,9 @@ ON CONFLICT (id) DO NOTHING;
 -- =============================================================================
 
 -- 1. Pacientes (Sincronizados con UUIDs de Keycloak en realm-export.json)
-INSERT INTO schema_reservas.pacientes (id, keycloak_sub, dni, nombre, apellido, email, telefono_whatsapp, cantidad_penalizaciones, activo) VALUES
-    (1, '00000000-0000-0000-0000-000000000004', '40111222', 'Juan', 'Pérez', 'paciente.perez@mediturnos.com.ar', '+5493515550101', 0, TRUE),
-    (2, '00000000-0000-0000-0000-000000000005', '42333444', 'María', 'Gómez', 'paciente.gomez@mediturnos.com.ar', '+5493515550202', 0, TRUE)
+INSERT INTO schema_reservas.pacientes (id, keycloak_sub, dni, nombre, apellido, email, telefono_whatsapp, direccion, cantidad_penalizaciones, activo) VALUES
+    (1, '00000000-0000-0000-0000-000000000004', '40111222', 'Juan', 'Pérez', 'paciente.perez@mediturnos.com.ar', '+5493515550101', 'Bv. San Juan 450, Piso 3, Córdoba', 0, TRUE),
+    (2, '00000000-0000-0000-0000-000000000005', '42333444', 'María', 'Gómez', 'paciente.gomez@mediturnos.com.ar', '+5493515550202', 'Av. Colón 1280, Córdoba', 0, TRUE)
 ON CONFLICT (id) DO NOTHING;
 
 -- 2. Turnos Semilla para Pruebas Reproducibles (CV-02, CV-04, CV-06, CV-07)
@@ -300,11 +341,11 @@ ON CONFLICT (id) DO NOTHING;
 --           Sirve para probar directamente CV-07 (Reprogramación prioritaria sin doble cobro -> pasa directo a CONFIRMADO).
 INSERT INTO schema_reservas.turnos (
     id, paciente_id, profesional_id, servicio_id, consultorio_id, sede_id,
-    fecha, hora_inicio, hora_fin, costo_acordado, estado, pagado
+    modalidad, direccion_domicilio, fecha, hora_inicio, hora_fin, costo_acordado, estado, pagado
 ) VALUES
-    (1, 1, 1, 1, 1, 1, '2026-11-16', '09:00:00', '09:30:00', 15000.00, 'RESERVADO', FALSE),
-    (2, 1, 1, 2, 1, 1, '2026-11-17', '10:00:00', '10:45:00', 32000.00, 'CONFIRMADO', TRUE),
-    (3, 2, 1, 1, 1, 1, '2026-11-18', '11:00:00', '11:30:00', 15000.00, 'PENDIENTE_REPROGRAMACION', TRUE)
+    (1, 1, 1, 1, 1, 1, 'PRESENCIAL', NULL, '2026-11-16', '09:00:00', '09:30:00', 15000.00, 'RESERVADO', FALSE),
+    (2, 1, 1, 2, 1, 1, 'PRESENCIAL', NULL, '2026-11-17', '10:00:00', '10:45:00', 32000.00, 'CONFIRMADO', TRUE),
+    (3, 2, 1, 1, 1, 1, 'PRESENCIAL', NULL, '2026-11-18', '11:00:00', '11:30:00', 15000.00, 'PENDIENTE_REPROGRAMACION', TRUE)
 ON CONFLICT (id) DO NOTHING;
 
 -- 3. Equipamientos asignados a los Turnos Semilla
@@ -339,6 +380,7 @@ SELECT setval(pg_get_serial_sequence('schema_catalogo.equipamientos', 'id'), COA
 SELECT setval(pg_get_serial_sequence('schema_catalogo.servicios', 'id'), COALESCE((SELECT MAX(id) FROM schema_catalogo.servicios), 1));
 SELECT setval(pg_get_serial_sequence('schema_catalogo.servicio_equipamientos', 'id'), COALESCE((SELECT MAX(id) FROM schema_catalogo.servicio_equipamientos), 1));
 SELECT setval(pg_get_serial_sequence('schema_catalogo.profesionales', 'id'), COALESCE((SELECT MAX(id) FROM schema_catalogo.profesionales), 1));
+SELECT setval(pg_get_serial_sequence('schema_catalogo.profesional_consultorios', 'id'), COALESCE((SELECT MAX(id) FROM schema_catalogo.profesional_consultorios), 1));
 SELECT setval(pg_get_serial_sequence('schema_catalogo.profesional_servicios', 'id'), COALESCE((SELECT MAX(id) FROM schema_catalogo.profesional_servicios), 1));
 SELECT setval(pg_get_serial_sequence('schema_catalogo.horarios_profesional', 'id'), COALESCE((SELECT MAX(id) FROM schema_catalogo.horarios_profesional), 1));
 SELECT setval(pg_get_serial_sequence('schema_catalogo.bloqueos_profesional', 'id'), COALESCE((SELECT MAX(id) FROM schema_catalogo.bloqueos_profesional), 1), false);

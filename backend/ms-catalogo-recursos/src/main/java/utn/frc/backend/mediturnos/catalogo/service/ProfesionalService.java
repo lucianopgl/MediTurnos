@@ -16,6 +16,7 @@ import utn.frc.backend.mediturnos.catalogo.repository.HorarioProfesionalReposito
 import utn.frc.backend.mediturnos.catalogo.repository.ProfesionalRepository;
 import utn.frc.backend.mediturnos.common.dto.BloqueoAgendaRequestDTO;
 import utn.frc.backend.mediturnos.common.enums.DiaSemana;
+import utn.frc.backend.mediturnos.common.enums.ModalidadAtencion;
 import utn.frc.backend.mediturnos.common.exception.CoherenciaSedeException;
 import utn.frc.backend.mediturnos.common.exception.RecursoNoDisponibleException;
 import utn.frc.backend.mediturnos.common.exception.RecursoNoEncontradoException;
@@ -24,9 +25,11 @@ import utn.frc.backend.mediturnos.common.keycloak.KeycloakAdminClient;
 import utn.frc.backend.mediturnos.common.keycloak.KeycloakUserRegistrationDTO;
 
 import java.time.LocalTime;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -77,15 +80,18 @@ public class ProfesionalService {
             throw new RecursoNoDisponibleException("No se puede asignar una especialidad inactiva al profesional");
         }
 
-        Consultorio consultorio = consultorioService.buscarEntidadPorId(request.getConsultorioFijoId());
-        if (Boolean.FALSE.equals(consultorio.getSede().getActiva())) {
-            throw new RecursoNoDisponibleException("La sede del consultorio fijo asignado no está activa");
+        Set<Consultorio> consultorios = new HashSet<>(consultorioService.buscarEntidadesPorIds(request.getConsultoriosIds()));
+        for (Consultorio consultorio : consultorios) {
+            if (Boolean.FALSE.equals(consultorio.getSede().getActiva())) {
+                throw new RecursoNoDisponibleException("La sede '" + consultorio.getSede().getNombre()
+                        + "' del consultorio '" + consultorio.getCodigoNombre() + "' no está activa");
+            }
         }
 
         Set<Servicio> servicios = new HashSet<>();
         if (request.getServiciosIds() != null && !request.getServiciosIds().isEmpty()) {
             servicios.addAll(servicioService.buscarEntidadesPorIds(request.getServiciosIds()));
-            validarCoherenciaSedeYServicios(especialidad, consultorio, servicios, true);
+            validarCoherenciaSedeYServicios(especialidad, consultorios, servicios, true);
         }
 
         String keycloakSub;
@@ -110,7 +116,7 @@ public class ProfesionalService {
         Profesional profesional = Profesional.builder()
                 .keycloakSub(keycloakSub)
                 .especialidad(especialidad)
-                .consultorioFijo(consultorio)
+                .consultoriosAsignados(consultorios)
                 .matricula(matriculaNorm)
                 .nombre(nombreNorm)
                 .apellido(apellidoNorm)
@@ -122,8 +128,9 @@ public class ProfesionalService {
 
         try {
             Profesional guardado = profesionalRepository.saveAndFlush(profesional);
-            log.info("Profesional registrado con id={}: {} {}", guardado.getId(), guardado.getNombre(), guardado.getApellido());
-            return mapToDTO(guardado);
+            log.info("Profesional registrado con id={}: {} {} ({} consultorio(s))",
+                    guardado.getId(), guardado.getNombre(), guardado.getApellido(), consultorios.size());
+            return mapToDTO(guardado, false);
         } catch (RuntimeException ex) {
             if (creadoEnKeycloak) {
                 keycloakAdminClient.eliminarUsuario(keycloakSub);
@@ -157,23 +164,29 @@ public class ProfesionalService {
             throw new RecursoNoDisponibleException("No se puede asignar una especialidad inactiva al profesional");
         }
 
-        Consultorio nuevoConsultorio = consultorioService.buscarEntidadPorId(request.getConsultorioFijoId());
-        if (!nuevoConsultorio.getId().equals(profesional.getConsultorioFijo().getId())
-                && Boolean.FALSE.equals(nuevoConsultorio.getSede().getActiva())) {
-            throw new RecursoNoDisponibleException("La sede del consultorio fijo asignado no está activa");
+        Set<Consultorio> consultoriosResultantes = profesional.getConsultoriosAsignados();
+        Set<Consultorio> nuevosConsultorios = null;
+        if (request.getConsultoriosIds() != null) {
+            nuevosConsultorios = new HashSet<>(consultorioService.buscarEntidadesPorIds(request.getConsultoriosIds()));
+            validarCambioConsultorios(id, profesional.getConsultoriosAsignados(), nuevosConsultorios);
+            consultoriosResultantes = nuevosConsultorios;
         }
 
         if (request.getServiciosIds() != null) {
             Set<Servicio> nuevosServicios = new HashSet<>(servicioService.buscarEntidadesPorIds(request.getServiciosIds()));
-            validarCoherenciaSedeYServicios(nuevaEspecialidad, nuevoConsultorio, nuevosServicios, true);
+            validarCoherenciaSedeYServicios(nuevaEspecialidad, consultoriosResultantes, nuevosServicios, true);
             profesional.getServiciosHabilitados().clear();
             profesional.getServiciosHabilitados().addAll(nuevosServicios);
         } else {
-            validarCoherenciaSedeYServicios(nuevaEspecialidad, nuevoConsultorio, profesional.getServiciosHabilitados(), false);
+            validarCoherenciaSedeYServicios(nuevaEspecialidad, consultoriosResultantes, profesional.getServiciosHabilitados(), false);
+        }
+
+        if (nuevosConsultorios != null) {
+            profesional.getConsultoriosAsignados().clear();
+            profesional.getConsultoriosAsignados().addAll(nuevosConsultorios);
         }
 
         profesional.setEspecialidad(nuevaEspecialidad);
-        profesional.setConsultorioFijo(nuevoConsultorio);
         profesional.setMatricula(matriculaNorm);
         profesional.setNombre(nombreNorm);
         profesional.setApellido(apellidoNorm);
@@ -186,15 +199,35 @@ public class ProfesionalService {
     }
 
     @Transactional
+    public ProfesionalResponseDTO actualizarConsultoriosAsignados(Long profesionalId, List<Long> consultoriosIds) {
+        Profesional profesional = buscarEntidadPorId(profesionalId);
+        verificarPropiedadProfesionalSiNoEsAdmin(profesional);
+
+        Set<Consultorio> nuevosConsultorios = new HashSet<>(consultorioService.buscarEntidadesPorIds(consultoriosIds));
+        validarCambioConsultorios(profesionalId, profesional.getConsultoriosAsignados(), nuevosConsultorios);
+        validarCoherenciaSedeYServicios(
+                profesional.getEspecialidad(),
+                nuevosConsultorios,
+                profesional.getServiciosHabilitados(),
+                false
+        );
+
+        profesional.getConsultoriosAsignados().clear();
+        profesional.getConsultoriosAsignados().addAll(nuevosConsultorios);
+
+        Profesional actualizado = profesionalRepository.save(profesional);
+        log.info("Consultorios actualizados para profesional id={}: {} consultorio(s) asignados",
+                profesionalId, nuevosConsultorios.size());
+        return mapToDTO(actualizado);
+    }
+
+    @Transactional
     public ProfesionalResponseDTO actualizarEstado(Long id, Boolean activo) {
         Profesional profesional = buscarEntidadPorId(id);
 
         if (Boolean.TRUE.equals(activo)) {
             if (Boolean.FALSE.equals(profesional.getEspecialidad().getActiva())) {
                 throw new RecursoNoDisponibleException("No se puede reactivar el profesional porque su especialidad está inactiva");
-            }
-            if (Boolean.FALSE.equals(profesional.getConsultorioFijo().getSede().getActiva())) {
-                throw new RecursoNoDisponibleException("No se puede reactivar el profesional porque la sede de su consultorio fijo está inactiva");
             }
         }
 
@@ -223,6 +256,7 @@ public class ProfesionalService {
         bloqueoProfesionalRepository.deleteByProfesionalId(id);
         bloqueoProfesionalRepository.flush();
 
+        profesional.getConsultoriosAsignados().clear();
         profesional.getServiciosHabilitados().clear();
         profesionalRepository.saveAndFlush(profesional);
 
@@ -237,7 +271,12 @@ public class ProfesionalService {
         Profesional profesional = buscarEntidadPorId(profesionalId);
         List<Servicio> servicios = servicioService.buscarEntidadesPorIds(serviciosIds);
 
-        validarCoherenciaSedeYServicios(profesional.getEspecialidad(), profesional.getConsultorioFijo(), new HashSet<>(servicios), true);
+        validarCoherenciaSedeYServicios(
+                profesional.getEspecialidad(),
+                profesional.getConsultoriosAsignados(),
+                new HashSet<>(servicios),
+                true
+        );
 
         profesional.getServiciosHabilitados().clear();
         profesional.getServiciosHabilitados().addAll(servicios);
@@ -249,9 +288,19 @@ public class ProfesionalService {
     }
 
     @Transactional(readOnly = true)
-    public List<ProfesionalResponseDTO> listarProfesionales(Long especialidadId, Long servicioId, Boolean activo) {
-        List<Profesional> profesionales = profesionalRepository.searchByFiltros(especialidadId, servicioId, activo);
-        return profesionales.stream().map(this::mapToDTO).toList();
+    public List<ProfesionalResponseDTO> listarProfesionales(Long especialidadId,
+                                                            Long servicioId,
+                                                            Long sedeId,
+                                                            ModalidadAtencion modalidad,
+                                                            Boolean activo) {
+        boolean soloDomicilio = modalidad == ModalidadAtencion.DOMICILIO;
+        boolean soloPresencial = modalidad == ModalidadAtencion.PRESENCIAL;
+        List<Profesional> profesionales = profesionalRepository.searchByFiltros(
+                especialidadId, servicioId, sedeId, soloDomicilio, soloPresencial, activo);
+        Set<Long> idsConDomicilio = horarioProfesionalRepository.findProfesionalIdsConModalidadActiva(ModalidadAtencion.DOMICILIO);
+        return profesionales.stream()
+                .map(p -> mapToDTO(p, idsConDomicilio != null && idsConDomicilio.contains(p.getId())))
+                .toList();
     }
 
     @Transactional(readOnly = true)
@@ -297,6 +346,11 @@ public class ProfesionalService {
             throw new ReglaNegocioException("La hora de fin debe ser posterior a la hora de inicio", HttpStatus.BAD_REQUEST, "RN-01");
         }
 
+        ModalidadAtencion modalidad = request.getModalidad() != null
+                ? request.getModalidad()
+                : ModalidadAtencion.PRESENCIAL;
+        Consultorio consultorio = resolverYValidarUbicacionHorario(profesional, modalidad, request.getConsultorioId());
+
         boolean activo = request.getActivo() != null ? request.getActivo() : true;
         if (activo) {
             validarNoSolapamientoHorario(profesionalId, request.getDiaSemana(), request.getHoraInicio(), request.getHoraFin(), null);
@@ -307,12 +361,14 @@ public class ProfesionalService {
                 .diaSemana(request.getDiaSemana())
                 .horaInicio(request.getHoraInicio())
                 .horaFin(request.getHoraFin())
+                .modalidad(modalidad)
+                .consultorio(consultorio)
                 .activo(activo)
                 .build();
 
         HorarioProfesional guardado = horarioProfesionalRepository.save(horario);
-        log.info("Horario registrado para profesional id={}: {} {} - {}",
-                profesionalId, guardado.getDiaSemana(), guardado.getHoraInicio(), guardado.getHoraFin());
+        log.info("Horario registrado para profesional id={}: {} {} - {} ({})",
+                profesionalId, guardado.getDiaSemana(), guardado.getHoraInicio(), guardado.getHoraFin(), guardado.getModalidad());
 
         return mapHorarioToDTO(guardado);
     }
@@ -330,6 +386,11 @@ public class ProfesionalService {
             throw new ReglaNegocioException("La hora de fin debe ser posterior a la hora de inicio", HttpStatus.BAD_REQUEST, "RN-01");
         }
 
+        ModalidadAtencion modalidad = request.getModalidad() != null
+                ? request.getModalidad()
+                : ModalidadAtencion.PRESENCIAL;
+        Consultorio consultorio = resolverYValidarUbicacionHorario(profesional, modalidad, request.getConsultorioId());
+
         boolean nuevoActivo = request.getActivo() != null ? request.getActivo() : horario.getActivo();
         if (nuevoActivo) {
             validarNoSolapamientoHorario(profesionalId, request.getDiaSemana(), request.getHoraInicio(), request.getHoraFin(), horarioId);
@@ -338,11 +399,14 @@ public class ProfesionalService {
         horario.setDiaSemana(request.getDiaSemana());
         horario.setHoraInicio(request.getHoraInicio());
         horario.setHoraFin(request.getHoraFin());
+        horario.setModalidad(modalidad);
+        horario.setConsultorio(consultorio);
         horario.setActivo(nuevoActivo);
 
         HorarioProfesional actualizado = horarioProfesionalRepository.save(horario);
-        log.info("Horario id={} actualizado para profesional id={}: {} {} - {} (activo={})",
-                horarioId, profesionalId, actualizado.getDiaSemana(), actualizado.getHoraInicio(), actualizado.getHoraFin(), actualizado.getActivo());
+        log.info("Horario id={} actualizado para profesional id={}: {} {} - {} ({}, activo={})",
+                horarioId, profesionalId, actualizado.getDiaSemana(), actualizado.getHoraInicio(),
+                actualizado.getHoraFin(), actualizado.getModalidad(), actualizado.getActivo());
         return mapHorarioToDTO(actualizado);
     }
 
@@ -354,6 +418,9 @@ public class ProfesionalService {
         HorarioProfesional horario = buscarHorarioDelProfesional(profesionalId, horarioId);
 
         if (Boolean.TRUE.equals(activo)) {
+            ModalidadAtencion modalidad = horario.getModalidad() != null ? horario.getModalidad() : ModalidadAtencion.PRESENCIAL;
+            Long consultorioId = horario.getConsultorio() != null ? horario.getConsultorio().getId() : null;
+            resolverYValidarUbicacionHorario(profesional, modalidad, consultorioId);
             validarNoSolapamientoHorario(profesionalId, horario.getDiaSemana(), horario.getHoraInicio(), horario.getHoraFin(), horarioId);
         }
 
@@ -470,6 +537,77 @@ public class ProfesionalService {
     // VALIDACIONES DE COHERENCIA Y MAPEOS
     // =========================================================================
 
+    private Consultorio resolverYValidarUbicacionHorario(Profesional profesional,
+                                                         ModalidadAtencion modalidad,
+                                                         Long consultorioId) {
+        if (modalidad == ModalidadAtencion.DOMICILIO) {
+            if (consultorioId != null) {
+                throw new ReglaNegocioException(
+                        "Un bloque horario en modalidad a domicilio no debe asociar un consultorio físico",
+                        HttpStatus.BAD_REQUEST,
+                        "RN-01"
+                );
+            }
+            return null;
+        }
+
+        if (consultorioId == null) {
+            throw new ReglaNegocioException(
+                    "Debe seleccionar un consultorio para configurar un bloque horario presencial",
+                    HttpStatus.BAD_REQUEST,
+                    "RN-01"
+            );
+        }
+
+        Consultorio consultorio = profesional.getConsultoriosAsignados().stream()
+                .filter(c -> consultorioId.equals(c.getId()))
+                .findFirst()
+                .orElseThrow(() -> new ReglaNegocioException(
+                        "El consultorio id=" + consultorioId + " no forma parte de tus consultorios asignados. Asignalo primero desde tu perfil.",
+                        HttpStatus.UNPROCESSABLE_ENTITY,
+                        "RN-01"
+                ));
+
+        if (Boolean.FALSE.equals(consultorio.getSede().getActiva())) {
+            throw new RecursoNoDisponibleException(
+                    "La sede '" + consultorio.getSede().getNombre() + "' se encuentra inactiva",
+                    HttpStatus.CONFLICT
+            );
+        }
+
+        return consultorio;
+    }
+
+    private void validarCambioConsultorios(Long profesionalId,
+                                           Set<Consultorio> consultoriosActuales,
+                                           Set<Consultorio> nuevosConsultorios) {
+        Set<Long> actualesIds = consultoriosActuales.stream()
+                .map(Consultorio::getId)
+                .collect(Collectors.toSet());
+        Set<Long> nuevosIds = nuevosConsultorios.stream()
+                .map(Consultorio::getId)
+                .collect(Collectors.toSet());
+
+        for (Consultorio c : nuevosConsultorios) {
+            if (!actualesIds.contains(c.getId()) && Boolean.FALSE.equals(c.getSede().getActiva())) {
+                throw new RecursoNoDisponibleException("La sede '" + c.getSede().getNombre()
+                        + "' del consultorio '" + c.getCodigoNombre() + "' no está activa");
+            }
+        }
+
+        for (Consultorio c : consultoriosActuales) {
+            if (!nuevosIds.contains(c.getId())
+                    && horarioProfesionalRepository.existsByProfesionalIdAndConsultorioIdAndActivoTrue(profesionalId, c.getId())) {
+                throw new RecursoNoDisponibleException(
+                        "No podés quitar el consultorio '" + c.getCodigoNombre() + "' (" + c.getSede().getNombre()
+                                + ") porque tiene bloques horarios activos en la plantilla semanal. Desactivalos o reasignalos primero.",
+                        HttpStatus.CONFLICT,
+                        "CONSULTORIO_CON_HORARIOS_ACTIVOS"
+                );
+            }
+        }
+    }
+
     private HorarioProfesional buscarHorarioDelProfesional(Long profesionalId, Long horarioId) {
         return horarioProfesionalRepository.findByIdAndProfesionalId(horarioId, profesionalId)
                 .orElseThrow(() -> new RecursoNoEncontradoException(
@@ -508,17 +646,20 @@ public class ProfesionalService {
             boolean esProfesional = auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROL_PROFESIONAL"));
             if (esProfesional && !esAdmin && auth.getPrincipal() instanceof Jwt jwt) {
                 if (jwt.getSubject() != null && !jwt.getSubject().equals(profesional.getKeycloakSub())) {
-                    throw new AccessDeniedException("Un profesional solo puede gestionar su propia agenda y bloqueos horarios");
+                    throw new AccessDeniedException("Un profesional solo puede gestionar su propio perfil y agenda horaria");
                 }
             }
         }
     }
 
     private void validarCoherenciaSedeYServicios(Especialidad especialidad,
-                                                 Consultorio consultorio,
+                                                 Set<Consultorio> consultorios,
                                                  Set<Servicio> servicios,
                                                  boolean exigirServiciosActivos) {
-        Long sedeConsultorioId = consultorio.getSede().getId();
+        Set<Long> sedesProfesionalIds = consultorios.stream()
+                .map(c -> c.getSede().getId())
+                .collect(Collectors.toSet());
+
         for (Servicio servicio : servicios) {
             if (exigirServiciosActivos && Boolean.FALSE.equals(servicio.getActivo())) {
                 throw new RecursoNoDisponibleException("No se puede habilitar el servicio inactivo '" + servicio.getNombre() + "'");
@@ -528,11 +669,11 @@ public class ProfesionalService {
                         + "' no pertenece a la especialidad '" + especialidad.getNombre() + "' del profesional");
             }
             for (Equipamiento equipamiento : servicio.getEquipamientosRequeridos()) {
-                if (!sedeConsultorioId.equals(equipamiento.getSede().getId())) {
-                    throw new CoherenciaSedeException("Incoherencia física de sede: el consultorio fijo pertenece a la sede id="
-                            + sedeConsultorioId + ", pero el equipamiento '" + equipamiento.getNombre()
-                            + "' requerido por el servicio '" + servicio.getNombre()
-                            + "' pertenece a la sede id=" + equipamiento.getSede().getId());
+                if (!sedesProfesionalIds.contains(equipamiento.getSede().getId())) {
+                    throw new CoherenciaSedeException("Incoherencia física de sede: el servicio '" + servicio.getNombre()
+                            + "' requiere el equipamiento '" + equipamiento.getNombre()
+                            + "' ubicado en la sede id=" + equipamiento.getSede().getId()
+                            + ", pero el profesional no tiene ningún consultorio asignado en esa sede");
                 }
             }
         }
@@ -547,15 +688,28 @@ public class ProfesionalService {
     }
 
     public ProfesionalResponseDTO mapToDTO(Profesional profesional) {
+        boolean atiendeDomicilio = profesional.getId() != null
+                && horarioProfesionalRepository.existsByProfesionalIdAndActivoTrueAndModalidad(
+                        profesional.getId(), ModalidadAtencion.DOMICILIO);
+        return mapToDTO(profesional, atiendeDomicilio);
+    }
+
+    public ProfesionalResponseDTO mapToDTO(Profesional profesional, boolean atiendeDomicilio) {
+        List<ConsultorioResponseDTO> consultoriosDto = profesional.getConsultoriosAsignados().stream()
+                .sorted(Comparator
+                        .comparing((Consultorio c) -> c.getSede() != null && c.getSede().getNombre() != null ? c.getSede().getNombre() : "", String.CASE_INSENSITIVE_ORDER)
+                        .thenComparing(c -> c.getCodigoNombre() != null ? c.getCodigoNombre() : "", String.CASE_INSENSITIVE_ORDER)
+                        .thenComparing(Consultorio::getId, Comparator.nullsLast(Comparator.naturalOrder())))
+                .map(this::mapConsultorioToDTO)
+                .toList();
+
         return ProfesionalResponseDTO.builder()
                 .id(profesional.getId())
                 .keycloakSub(profesional.getKeycloakSub())
                 .especialidadId(profesional.getEspecialidad().getId())
                 .especialidadNombre(profesional.getEspecialidad().getNombre())
-                .consultorioFijoId(profesional.getConsultorioFijo().getId())
-                .consultorioCodigo(profesional.getConsultorioFijo().getCodigoNombre())
-                .sedeId(profesional.getConsultorioFijo().getSede().getId())
-                .sedeNombre(profesional.getConsultorioFijo().getSede().getNombre())
+                .consultorios(consultoriosDto)
+                .atiendeDomicilio(atiendeDomicilio)
                 .matricula(profesional.getMatricula())
                 .nombre(profesional.getNombre())
                 .apellido(profesional.getApellido())
@@ -570,13 +724,30 @@ public class ProfesionalService {
                 .build();
     }
 
+    private ConsultorioResponseDTO mapConsultorioToDTO(Consultorio c) {
+        return ConsultorioResponseDTO.builder()
+                .id(c.getId())
+                .sedeId(c.getSede() != null ? c.getSede().getId() : null)
+                .sedeNombre(c.getSede() != null ? c.getSede().getNombre() : null)
+                .codigoNombre(c.getCodigoNombre())
+                .operativo(c.getOperativo())
+                .build();
+    }
+
     public HorarioProfesionalResponseDTO mapHorarioToDTO(HorarioProfesional h) {
+        ModalidadAtencion modalidad = h.getModalidad() != null ? h.getModalidad() : ModalidadAtencion.PRESENCIAL;
+        Consultorio consultorio = h.getConsultorio();
         return HorarioProfesionalResponseDTO.builder()
                 .id(h.getId())
                 .profesionalId(h.getProfesional().getId())
                 .diaSemana(h.getDiaSemana())
                 .horaInicio(h.getHoraInicio())
                 .horaFin(h.getHoraFin())
+                .modalidad(modalidad)
+                .consultorioId(consultorio != null ? consultorio.getId() : null)
+                .consultorioCodigo(consultorio != null ? consultorio.getCodigoNombre() : null)
+                .sedeId(consultorio != null && consultorio.getSede() != null ? consultorio.getSede().getId() : null)
+                .sedeNombre(consultorio != null && consultorio.getSede() != null ? consultorio.getSede().getNombre() : null)
                 .activo(h.getActivo())
                 .build();
     }

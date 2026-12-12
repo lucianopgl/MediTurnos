@@ -13,6 +13,8 @@ import type {
   EstadoOperativoRequestDTO,
   HorarioProfesionalRequestDTO,
   HorarioProfesionalResponseDTO,
+  ModalidadAtencion,
+  ProfesionalConsultoriosRequestDTO,
   ProfesionalEdicionRequestDTO,
   ProfesionalPerfilUpdateRequestDTO,
   ProfesionalRequestDTO,
@@ -163,6 +165,8 @@ export const catalogoApi = {
   listarProfesionales: (params?: {
     especialidadId?: number;
     servicioId?: number;
+    sedeId?: number;
+    modalidad?: ModalidadAtencion;
     activo?: boolean;
   }) =>
     apiRequest<ProfesionalResponseDTO[]>('/catalogo/profesionales', {
@@ -196,6 +200,11 @@ export const catalogoApi = {
     }),
   actualizarServiciosProfesional: (id: number, payload: ProfesionalServiciosRequestDTO) =>
     apiRequest<ProfesionalResponseDTO>(`/catalogo/profesionales/${id}/servicios`, {
+      method: 'PUT',
+      body: payload,
+    }),
+  actualizarConsultoriosProfesional: (id: number, payload: ProfesionalConsultoriosRequestDTO) =>
+    apiRequest<ProfesionalResponseDTO>(`/catalogo/profesionales/${id}/consultorios`, {
       method: 'PUT',
       body: payload,
     }),

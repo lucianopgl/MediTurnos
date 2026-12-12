@@ -1,20 +1,24 @@
-import { ShieldAlert } from 'lucide-react';
+import { Home, MapPin, ShieldAlert } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { catalogoApi } from '@/api/catalogoApi';
 import { ApiError, formatApiError } from '@/api/httpClient';
 import { reservasApi } from '@/api/reservasApi';
 import { CalendarGrid, ResourceSummaryCard, TimeSlotPicker } from '@/components/booking';
-import { AlertBanner, Button, Card, Modal, Select } from '@/components/ui';
+import { AlertBanner, Badge, Button, Card, Input, Modal, Select } from '@/components/ui';
 import {
   buildSlotsForDate,
   formatArs,
+  formatProfesionalUbicacionesSummary,
   getAvailableJsDays,
+  summarizeWeeklyLocations,
   toLocalIsoDate,
+  type LocationFilter,
 } from '@/lib/scheduleUtils';
 import type {
   AgendaProfesionalResponseDTO,
   CompatibilidadRecursoDTO,
   EspecialidadResponseDTO,
+  PacienteResponseDTO,
   ProfesionalResponseDTO,
   SedeResponseDTO,
   ServicioResponseDTO,
@@ -26,17 +30,37 @@ interface PacienteReservaViewProps {
   onGoToPerfil: () => void;
 }
 
+function parseLocationFilter(ubicacion: string): LocationFilter {
+  if (!ubicacion) return 'ALL';
+  if (ubicacion === 'DOMICILIO') return 'DOMICILIO';
+  if (ubicacion.startsWith('SEDE:')) {
+    return { sedeId: Number(ubicacion.slice(5)) };
+  }
+  return 'ALL';
+}
+
+function profesionalMatchesUbicacion(p: ProfesionalResponseDTO, ubicacion: string): boolean {
+  if (!ubicacion) return true;
+  if (ubicacion === 'DOMICILIO') return Boolean(p.atiendeDomicilio);
+  if (ubicacion.startsWith('SEDE:')) {
+    const sedeId = Number(ubicacion.slice(5));
+    return (p.consultorios ?? []).some((c) => c.sedeId === sedeId);
+  }
+  return true;
+}
+
 export function PacienteReservaView({ onGoToTurnos, onGoToPerfil }: PacienteReservaViewProps) {
   const [especialidades, setEspecialidades] = useState<EspecialidadResponseDTO[]>([]);
   const [servicios, setServicios] = useState<ServicioResponseDTO[]>([]);
   const [profesionales, setProfesionales] = useState<ProfesionalResponseDTO[]>([]);
   const [sedes, setSedes] = useState<SedeResponseDTO[]>([]);
   const [misTurnos, setMisTurnos] = useState<TurnoResponseDTO[]>([]);
+  const [miPerfil, setMiPerfil] = useState<PacienteResponseDTO | null>(null);
   const [perfilFaltante, setPerfilFaltante] = useState(false);
 
   const [selectedEspecialidadId, setSelectedEspecialidadId] = useState<string>('');
   const [selectedServicioId, setSelectedServicioId] = useState<string>('');
-  const [selectedSedeId, setSelectedSedeId] = useState<string>('');
+  const [selectedUbicacion, setSelectedUbicacion] = useState<string>('');
   const [selectedProfesionalId, setSelectedProfesionalId] = useState<string>('');
 
   const [agenda, setAgenda] = useState<AgendaProfesionalResponseDTO | null>(null);
@@ -53,6 +77,7 @@ export function PacienteReservaView({ onGoToTurnos, onGoToPerfil }: PacienteRese
   const [compatError, setCompatError] = useState<ReturnType<typeof formatApiError> | null>(null);
 
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [direccionDomicilio, setDireccionDomicilio] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<ReturnType<typeof formatApiError> | null>(null);
   const [createdTurno, setCreatedTurno] = useState<TurnoResponseDTO | null>(null);
@@ -72,12 +97,15 @@ export function PacienteReservaView({ onGoToTurnos, onGoToPerfil }: PacienteRese
       setSedes(sedesList);
 
       try {
-        await reservasApi.obtenerMiPerfilPaciente();
+        const perfil = await reservasApi.obtenerMiPerfilPaciente();
+        setMiPerfil(perfil);
+        setDireccionDomicilio(perfil.direccion ?? '');
         setPerfilFaltante(false);
         const turnosPropios = await reservasApi.listarTurnos();
         setMisTurnos(turnosPropios);
       } catch (err) {
         if (err instanceof ApiError && err.status === 404) {
+          setMiPerfil(null);
           setPerfilFaltante(true);
         }
       }
@@ -116,10 +144,10 @@ export function PacienteReservaView({ onGoToTurnos, onGoToPerfil }: PacienteRese
     const servIdNum = selectedServicioId ? Number(selectedServicioId) : null;
     return profesionales.filter((p) => {
       if (servIdNum && !p.serviciosHabilitadosIds.includes(servIdNum)) return false;
-      if (selectedSedeId && String(p.sedeId) !== selectedSedeId) return false;
+      if (!profesionalMatchesUbicacion(p, selectedUbicacion)) return false;
       return true;
     });
-  }, [profesionales, selectedServicioId, selectedSedeId]);
+  }, [profesionales, selectedServicioId, selectedUbicacion]);
 
   const activeServicio = useMemo(
     () => servicios.find((s) => String(s.id) === selectedServicioId) ?? null,
@@ -131,13 +159,7 @@ export function PacienteReservaView({ onGoToTurnos, onGoToPerfil }: PacienteRese
     [profesionales, selectedProfesionalId],
   );
 
-  const activeSede = useMemo(
-    () =>
-      activeProfesional
-        ? sedes.find((s) => s.id === activeProfesional.sedeId) ?? null
-        : null,
-    [sedes, activeProfesional],
-  );
+  const locationFilter = useMemo(() => parseLocationFilter(selectedUbicacion), [selectedUbicacion]);
 
   // Cargar agenda semanal y bloqueos cuando cambia el profesional
   useEffect(() => {
@@ -169,12 +191,28 @@ export function PacienteReservaView({ onGoToTurnos, onGoToPerfil }: PacienteRese
     };
   }, [selectedProfesionalId]);
 
-  const availableWeekdays = useMemo(() => getAvailableJsDays(agenda), [agenda]);
+  const availableWeekdays = useMemo(
+    () => getAvailableJsDays(agenda, locationFilter),
+    [agenda, locationFilter],
+  );
+
+  const weeklySummaries = useMemo(() => summarizeWeeklyLocations(agenda), [agenda]);
 
   const slots = useMemo(() => {
     if (!selectedDate || !activeServicio) return [];
-    return buildSlotsForDate(agenda, selectedDate, activeServicio.duracionMinutos, misTurnos);
-  }, [agenda, selectedDate, activeServicio, misTurnos]);
+    return buildSlotsForDate(
+      agenda,
+      selectedDate,
+      activeServicio.duracionMinutos,
+      misTurnos,
+      locationFilter,
+    );
+  }, [agenda, selectedDate, activeServicio, misTurnos, locationFilter]);
+
+  const selectedSlot = useMemo(
+    () => slots.find((s) => s.horaInicio === selectedHora) ?? null,
+    [slots, selectedHora],
+  );
 
   // Prevalidación síncrona FUNC-05 (GET /api/catalogo/compatibilidad) al elegir hora
   useEffect(() => {
@@ -222,7 +260,7 @@ export function PacienteReservaView({ onGoToTurnos, onGoToPerfil }: PacienteRese
       ? profesionales.find(
           (p) =>
             p.serviciosHabilitadosIds.includes(nextServ.id) &&
-            (!selectedSedeId || String(p.sedeId) === selectedSedeId),
+            profesionalMatchesUbicacion(p, selectedUbicacion),
         )
       : undefined;
     setSelectedProfesionalId(nextProf ? String(nextProf.id) : '');
@@ -235,29 +273,33 @@ export function PacienteReservaView({ onGoToTurnos, onGoToPerfil }: PacienteRese
     const currentValid =
       activeProfesional &&
       activeProfesional.serviciosHabilitadosIds.includes(servIdNum) &&
-      (!selectedSedeId || String(activeProfesional.sedeId) === selectedSedeId);
+      profesionalMatchesUbicacion(activeProfesional, selectedUbicacion);
     if (!currentValid) {
       const nextProf = profesionales.find(
         (p) =>
           p.serviciosHabilitadosIds.includes(servIdNum) &&
-          (!selectedSedeId || String(p.sedeId) === selectedSedeId),
+          profesionalMatchesUbicacion(p, selectedUbicacion),
       );
       setSelectedProfesionalId(nextProf ? String(nextProf.id) : '');
     }
     setCreatedTurno(null);
   };
 
-  const handleSedeChange = (sedeId: string) => {
-    setSelectedSedeId(sedeId);
+  const handleUbicacionChange = (nextUbicacion: string) => {
+    setSelectedUbicacion(nextUbicacion);
+    setSelectedDate(null);
+    setSelectedHora(null);
+    setCompatibilidad(null);
+    setCompatError(null);
     const servIdNum = selectedServicioId ? Number(selectedServicioId) : null;
     const currentValid =
       activeProfesional &&
-      (!sedeId || String(activeProfesional.sedeId) === sedeId) &&
+      profesionalMatchesUbicacion(activeProfesional, nextUbicacion) &&
       (!servIdNum || activeProfesional.serviciosHabilitadosIds.includes(servIdNum));
     if (!currentValid) {
       const nextProf = profesionales.find(
         (p) =>
-          (!sedeId || String(p.sedeId) === sedeId) &&
+          profesionalMatchesUbicacion(p, nextUbicacion) &&
           (!servIdNum || p.serviciosHabilitadosIds.includes(servIdNum)),
       );
       setSelectedProfesionalId(nextProf ? String(nextProf.id) : '');
@@ -265,8 +307,93 @@ export function PacienteReservaView({ onGoToTurnos, onGoToPerfil }: PacienteRese
     setCreatedTurno(null);
   };
 
+  const esDomicilioSeleccionado =
+    compatibilidad?.modalidad === 'DOMICILIO' || selectedSlot?.modalidad === 'DOMICILIO';
+
+  const summaryProps = useMemo(() => {
+    const resolvedModalidad =
+      compatibilidad?.modalidad ??
+      selectedSlot?.modalidad ??
+      (selectedUbicacion === 'DOMICILIO'
+        ? 'DOMICILIO'
+        : selectedUbicacion.startsWith('SEDE:')
+          ? 'PRESENCIAL'
+          : undefined);
+
+    if (resolvedModalidad === 'DOMICILIO') {
+      return {
+        modalidad: 'DOMICILIO' as const,
+        sedeNombre: null,
+        sedeDireccion: null,
+        sedeActiva: true,
+        consultorioNombre: null,
+        consultorioOperativo: true,
+        direccionDomicilio: direccionDomicilio.trim() || miPerfil?.direccion || null,
+        ubicacionesDisponibles: [] as string[],
+      };
+    }
+
+    const resolvedSedeId =
+      compatibilidad?.sedeId ??
+      selectedSlot?.sedeId ??
+      (selectedUbicacion.startsWith('SEDE:') ? Number(selectedUbicacion.slice(5)) : null);
+    const resolvedSede =
+      resolvedSedeId != null ? sedes.find((s) => s.id === resolvedSedeId) ?? null : null;
+
+    const resolvedConsId = compatibilidad?.consultorioFijoId ?? selectedSlot?.consultorioId ?? null;
+    const resolvedCons =
+      resolvedConsId != null && activeProfesional
+        ? activeProfesional.consultorios.find((c) => c.id === resolvedConsId) ?? null
+        : null;
+
+    const sedeConsultoriosNames =
+      !resolvedCons && resolvedSedeId != null && activeProfesional
+        ? activeProfesional.consultorios
+            .filter((c) => c.sedeId === resolvedSedeId)
+            .map((c) => c.codigoNombre)
+            .join(', ')
+        : null;
+
+    return {
+      modalidad: resolvedModalidad,
+      sedeNombre: compatibilidad?.sedeNombre ?? selectedSlot?.sedeNombre ?? resolvedSede?.nombre ?? null,
+      sedeDireccion: resolvedSede?.direccion ?? null,
+      sedeActiva: resolvedSede?.activa ?? true,
+      consultorioNombre:
+        compatibilidad?.consultorioCodigo ??
+        selectedSlot?.consultorioCodigo ??
+        resolvedCons?.codigoNombre ??
+        sedeConsultoriosNames ??
+        null,
+      consultorioOperativo: resolvedCons?.operativo ?? true,
+      direccionDomicilio: null,
+      ubicacionesDisponibles: weeklySummaries.map((w) => `${w.daysLabel}: ${w.label}`),
+    };
+  }, [
+    compatibilidad,
+    selectedSlot,
+    selectedUbicacion,
+    sedes,
+    activeProfesional,
+    direccionDomicilio,
+    miPerfil?.direccion,
+    weeklySummaries,
+  ]);
+
+  const requiereEquipoEnDomicilio =
+    Boolean(activeServicio && activeServicio.equipamientosRequeridos.length > 0) &&
+    selectedUbicacion === 'DOMICILIO';
+
+  const handleOpenConfirm = () => {
+    if (!direccionDomicilio.trim() && miPerfil?.direccion) {
+      setDireccionDomicilio(miPerfil.direccion);
+    }
+    setConfirmOpen(true);
+  };
+
   const handleConfirmReserva = async () => {
     if (!selectedProfesionalId || !selectedServicioId || !selectedDate || !selectedHora) return;
+    if (esDomicilioSeleccionado && !direccionDomicilio.trim()) return;
     setSubmitting(true);
     setSubmitError(null);
     try {
@@ -275,6 +402,7 @@ export function PacienteReservaView({ onGoToTurnos, onGoToPerfil }: PacienteRese
         servicioId: Number(selectedServicioId),
         fecha: selectedDate,
         horaInicio: selectedHora,
+        direccionDomicilio: esDomicilioSeleccionado ? direccionDomicilio.trim() : undefined,
       });
       setConfirmOpen(false);
       setCreatedTurno(creado);
@@ -327,8 +455,11 @@ export function PacienteReservaView({ onGoToTurnos, onGoToPerfil }: PacienteRese
         >
           Reservamos tu cita para el{' '}
           <span className="font-mono-tabular">{createdTurno.fecha}</span> a las{' '}
-          <span className="font-mono-tabular">{createdTurno.horaInicio.slice(0, 5)} hs</span>.
-          Recordá abonar el turno para confirmarlo definitivamente.
+          <span className="font-mono-tabular">{createdTurno.horaInicio.slice(0, 5)} hs</span>
+          {createdTurno.modalidad === 'DOMICILIO' && createdTurno.direccionDomicilio
+            ? ` (A domicilio en ${createdTurno.direccionDomicilio})`
+            : ''}
+          . Recordá abonar el turno para confirmarlo definitivamente.
         </AlertBanner>
       )}
 
@@ -338,13 +469,18 @@ export function PacienteReservaView({ onGoToTurnos, onGoToPerfil }: PacienteRese
           title={submitError.title}
           onDismiss={() => setSubmitError(null)}
         >
-          {submitError.message}
+          <div>{submitError.message}</div>
+          {submitError.correlationId && (
+            <div className="mt-1 font-mono-tabular text-caption opacity-80">
+              ID de trazabilidad: {submitError.correlationId}
+            </div>
+          )}
         </AlertBanner>
       )}
 
       <Card
         title="Elegí prestación médica y profesional"
-        subtitle="Seleccioná especialidad, servicio, sede y el profesional de tu preferencia."
+        subtitle="Seleccioná especialidad, servicio, ubicación (sede o a domicilio) y el profesional de tu preferencia."
       >
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <Select
@@ -365,12 +501,13 @@ export function PacienteReservaView({ onGoToTurnos, onGoToPerfil }: PacienteRese
             }))}
           />
           <Select
-            label="Sede"
-            value={selectedSedeId}
-            onChange={(e) => handleSedeChange(e.target.value)}
+            label="Ubicación / Sede"
+            value={selectedUbicacion}
+            onChange={(e) => handleUbicacionChange(e.target.value)}
             options={[
-              { value: '', label: 'Todas las sedes' },
-              ...sedes.map((s) => ({ value: String(s.id), label: s.nombre })),
+              { value: '', label: 'Todas las ubicaciones' },
+              { value: 'DOMICILIO', label: 'A domicilio' },
+              ...sedes.map((s) => ({ value: `SEDE:${s.id}`, label: s.nombre })),
             ]}
           />
           <Select
@@ -387,11 +524,19 @@ export function PacienteReservaView({ onGoToTurnos, onGoToPerfil }: PacienteRese
             }
             options={profesionalesFiltrados.map((p) => ({
               value: String(p.id),
-              label: `${p.nombre} ${p.apellido} · ${p.sedeNombre}`,
+              label: `${p.nombre} ${p.apellido} · ${formatProfesionalUbicacionesSummary(p)}`,
             }))}
           />
         </div>
       </Card>
+
+      {requiereEquipoEnDomicilio && (
+        <AlertBanner variant="warning" title="Prestación con equipamiento médico en sede">
+          El servicio <strong>{activeServicio?.nombre}</strong> requiere equipamiento diagnóstico fijo
+          y solo puede realizarse de manera presencial en la sede correspondiente. Cambiá el filtro de
+          ubicación a <strong>Todas las ubicaciones</strong> o seleccioná una sede física.
+        </AlertBanner>
+      )}
 
       {activeServicio && activeProfesional ? (
         <Card variant="elevated" padding="none" className="overflow-hidden">
@@ -403,11 +548,14 @@ export function PacienteReservaView({ onGoToTurnos, onGoToPerfil }: PacienteRese
                 servicioNombre={activeServicio.nombre}
                 duracionMinutos={activeServicio.duracionMinutos}
                 costo={activeServicio.costo}
-                sedeNombre={activeProfesional.sedeNombre}
-                sedeDireccion={activeSede?.direccion}
-                sedeActiva={activeSede?.activa ?? true}
-                consultorioNombre={activeProfesional.consultorioCodigo}
-                consultorioOperativo
+                modalidad={summaryProps.modalidad}
+                sedeNombre={summaryProps.sedeNombre}
+                sedeDireccion={summaryProps.sedeDireccion}
+                sedeActiva={summaryProps.sedeActiva}
+                consultorioNombre={summaryProps.consultorioNombre}
+                consultorioOperativo={summaryProps.consultorioOperativo}
+                direccionDomicilio={summaryProps.direccionDomicilio}
+                ubicacionesDisponibles={summaryProps.ubicacionesDisponibles}
                 equipamientos={activeServicio.equipamientosRequeridos.map((eq) => ({
                   nombre: eq.nombre,
                   operativo: eq.operativo,
@@ -418,6 +566,26 @@ export function PacienteReservaView({ onGoToTurnos, onGoToPerfil }: PacienteRese
             </div>
 
             <div className="p-4 sm:p-6 lg:col-span-4">
+              {!loadingAgenda && weeklySummaries.length > 0 && (
+                <div className="mb-4 flex flex-wrap gap-1.5 border-b border-hairline-soft pb-3">
+                  {weeklySummaries.map((w) => (
+                    <Badge
+                      key={w.key}
+                      variant={w.modalidad === 'DOMICILIO' ? 'accent' : 'neutral'}
+                    >
+                      {w.modalidad === 'DOMICILIO' ? (
+                        <Home className="h-3 w-3" aria-hidden="true" />
+                      ) : (
+                        <MapPin className="h-3 w-3" aria-hidden="true" />
+                      )}
+                      <span>
+                        {w.daysLabel}: {w.label}
+                      </span>
+                    </Badge>
+                  ))}
+                </div>
+              )}
+
               {loadingAgenda ? (
                 <div className="space-y-3">
                   <div className="h-6 w-40 animate-pulse rounded-md bg-surface-card" />
@@ -440,7 +608,7 @@ export function PacienteReservaView({ onGoToTurnos, onGoToPerfil }: PacienteRese
               )}
               {!loadingAgenda && availableWeekdays.length === 0 && (
                 <p className="text-caption mt-3 text-warning-ink">
-                  Este profesional no tiene horarios habilitados en este momento.
+                  Este profesional no tiene horarios habilitados para la ubicación seleccionada.
                 </p>
               )}
             </div>
@@ -461,7 +629,12 @@ export function PacienteReservaView({ onGoToTurnos, onGoToPerfil }: PacienteRese
               <div className="space-y-3 border-t border-hairline-soft pt-4">
                 {compatError && (
                   <AlertBanner variant="error" title={compatError.title}>
-                    {compatError.message}
+                    <div>{compatError.message}</div>
+                    {compatError.correlationId && (
+                      <div className="mt-1 font-mono-tabular text-caption opacity-80">
+                        ID de trazabilidad: {compatError.correlationId}
+                      </div>
+                    )}
                   </AlertBanner>
                 )}
 
@@ -476,7 +649,7 @@ export function PacienteReservaView({ onGoToTurnos, onGoToPerfil }: PacienteRese
                     !compatibilidad
                   }
                   loading={checkingCompat}
-                  onClick={() => setConfirmOpen(true)}
+                  onClick={handleOpenConfirm}
                 >
                   Reservar turno
                 </Button>
@@ -504,6 +677,7 @@ export function PacienteReservaView({ onGoToTurnos, onGoToPerfil }: PacienteRese
             <Button
               variant="primary"
               loading={submitting}
+              disabled={esDomicilioSeleccionado && !direccionDomicilio.trim()}
               onClick={() => void handleConfirmReserva()}
             >
               Confirmar reserva
@@ -524,9 +698,15 @@ export function PacienteReservaView({ onGoToTurnos, onGoToPerfil }: PacienteRese
               <span className="text-right font-medium text-ink">{activeServicio.nombre}</span>
             </div>
             <div className="flex justify-between gap-4 rounded-md bg-surface-soft px-4 py-2.5">
-              <span className="text-muted">Sede y consultorio</span>
+              <span className="text-muted">
+                {esDomicilioSeleccionado ? 'Modalidad' : 'Sede y consultorio'}
+              </span>
               <span className="text-right font-medium text-ink">
-                {activeProfesional.sedeNombre} · {activeProfesional.consultorioCodigo}
+                {esDomicilioSeleccionado
+                  ? 'Atención a domicilio'
+                  : [summaryProps.sedeNombre, summaryProps.consultorioNombre]
+                      .filter(Boolean)
+                      .join(' · ')}
               </span>
             </div>
             <div className="flex justify-between gap-4 rounded-md bg-surface-soft px-4 py-2.5">
@@ -541,6 +721,19 @@ export function PacienteReservaView({ onGoToTurnos, onGoToPerfil }: PacienteRese
                 {formatArs(compatibilidad?.costo ?? activeServicio.costo)}
               </span>
             </div>
+
+            {esDomicilioSeleccionado && (
+              <div className="pt-1">
+                <Input
+                  label="Dirección de visita"
+                  required
+                  placeholder="Ej. Bv. San Juan 450, Piso 3, Córdoba"
+                  value={direccionDomicilio}
+                  onChange={(e) => setDireccionDomicilio(e.target.value)}
+                  helperText="El profesional acudirá a este domicilio en la franja seleccionada."
+                />
+              </div>
+            )}
           </div>
         )}
       </Modal>

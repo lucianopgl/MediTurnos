@@ -18,6 +18,7 @@ import utn.frc.backend.mediturnos.catalogo.dto.EstadoActivoRequestDTO;
 import utn.frc.backend.mediturnos.catalogo.dto.EstadoOperativoRequestDTO;
 import utn.frc.backend.mediturnos.catalogo.dto.HorarioProfesionalRequestDTO;
 import utn.frc.backend.mediturnos.catalogo.dto.HorarioProfesionalResponseDTO;
+import utn.frc.backend.mediturnos.catalogo.dto.ProfesionalConsultoriosRequestDTO;
 import utn.frc.backend.mediturnos.catalogo.dto.ProfesionalEdicionRequestDTO;
 import utn.frc.backend.mediturnos.catalogo.dto.ProfesionalPerfilUpdateRequestDTO;
 import utn.frc.backend.mediturnos.catalogo.dto.ProfesionalResponseDTO;
@@ -203,7 +204,7 @@ class CatalogoControllersSecurityTest {
         EstadoActivoRequestDTO estadoReq = new EstadoActivoRequestDTO(false);
         ProfesionalEdicionRequestDTO profReq = ProfesionalEdicionRequestDTO.builder()
                 .especialidadId(1L)
-                .consultorioFijoId(1L)
+                .consultoriosIds(List.of(1L))
                 .matricula("MP-1")
                 .nombre("A")
                 .apellido("B")
@@ -348,6 +349,31 @@ class CatalogoControllersSecurityTest {
 
         mockMvc.perform(delete("/api/catalogo/profesionales/1")
                         .with(jwt().authorities(new SimpleGrantedAuthority("ROL_PROFESIONAL"))))
+                .andExpect(status().isForbidden());
+
+        // Gestión de consultorios propios (PUT /profesionales/{id}/consultorios)
+        ProfesionalConsultoriosRequestDTO consReq = ProfesionalConsultoriosRequestDTO.builder()
+                .consultoriosIds(List.of(1L, 4L))
+                .build();
+        when(profesionalService.actualizarConsultoriosAsignados(eq(1L), any()))
+                .thenReturn(ProfesionalResponseDTO.builder().id(1L).build());
+
+        mockMvc.perform(put("/api/catalogo/profesionales/1/consultorios")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROL_PROFESIONAL")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(consReq)))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(put("/api/catalogo/profesionales/1/consultorios")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROL_ADMIN")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(consReq)))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(put("/api/catalogo/profesionales/1/consultorios")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROL_PACIENTE")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(consReq)))
                 .andExpect(status().isForbidden());
     }
 }

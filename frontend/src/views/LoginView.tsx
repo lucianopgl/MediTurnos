@@ -1,4 +1,4 @@
-import { Calendar, KeyRound, Lock, Mail, Phone, ShieldCheck, User, UserPlus } from 'lucide-react';
+import { Calendar, Home, KeyRound, Lock, Mail, Phone, ShieldCheck, User, UserPlus } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { formatApiError } from '@/api/httpClient';
 import { reservasApi } from '@/api/reservasApi';
@@ -23,6 +23,7 @@ export function LoginView() {
   const [regApellido, setRegApellido] = useState('');
   const [regDni, setRegDni] = useState('');
   const [regTelefono, setRegTelefono] = useState('');
+  const [regDireccion, setRegDireccion] = useState('');
   const [regEmail, setRegEmail] = useState('');
   const [regUsername, setRegUsername] = useState('');
   const [regPassword, setRegPassword] = useState('');
@@ -118,6 +119,7 @@ export function LoginView() {
         apellido: cleanApellido,
         email: cleanEmail,
         telefonoWhatsapp: cleanTelefono,
+        direccion: regDireccion.trim() || undefined,
       });
       cuentaCreada = true;
 
@@ -394,6 +396,15 @@ export function LoginView() {
                         error={regValidationErrors?.confirmPassword}
                       />
                     </div>
+
+                    <Input
+                      label="Dirección habitual (opcional, para atención a domicilio)"
+                      placeholder="Ej. Av. Colón 1280, Córdoba"
+                      value={regDireccion}
+                      onChange={(e) => setRegDireccion(e.target.value)}
+                      leftIcon={<Home className="h-4 w-4" aria-hidden="true" />}
+                      error={regValidationErrors?.direccion}
+                    />
 
                     <Button type="submit" variant="primary" fullWidth loading={submitting}>
                       Crear cuenta e ingresar

@@ -91,12 +91,14 @@ public class EquipamientoService {
                 }
                 List<Profesional> profesionales = profesionalRepository.findAllWithDetailsByServicioId(servicio.getId());
                 for (Profesional profesional : profesionales) {
-                    if (!nuevaSede.getId().equals(profesional.getConsultorioFijo().getSede().getId())) {
+                    boolean tieneConsultorioEnNuevaSede = profesional.getConsultoriosAsignados().stream()
+                            .anyMatch(c -> nuevaSede.getId().equals(c.getSede().getId()));
+                    if (!tieneConsultorioEnNuevaSede) {
                         throw new CoherenciaSedeException("Incoherencia física de sede: el profesional '"
                                 + profesional.getNombre() + " " + profesional.getApellido()
                                 + "' atiende el servicio '" + servicio.getNombre()
-                                + "' desde un consultorio en la sede id="
-                                + profesional.getConsultorioFijo().getSede().getId());
+                                + "' pero no posee consultorios asignados en la sede destino id="
+                                + nuevaSede.getId());
                     }
                 }
             }

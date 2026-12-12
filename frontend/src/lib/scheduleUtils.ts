@@ -1,9 +1,26 @@
 import type { TimeSlotItem } from '@/components/booking';
 import type {
   AgendaProfesionalResponseDTO,
+  ConsultorioResponseDTO,
   DiaSemana,
+  HorarioProfesionalResponseDTO,
+  ModalidadAtencion,
+  ProfesionalResponseDTO,
+  SedeResponseDTO,
   TurnoResponseDTO,
 } from '@/types/api';
+
+export type LocationFilter = 'ALL' | 'DOMICILIO' | { sedeId: number };
+
+const DIA_SEMANA_ABBR: Record<DiaSemana, string> = {
+  LUNES: 'Lun',
+  MARTES: 'Mar',
+  MIERCOLES: 'Mié',
+  JUEVES: 'Jue',
+  VIERNES: 'Vie',
+  SABADO: 'Sáb',
+  DOMINGO: 'Dom',
+};
 
 export const DIA_SEMANA_ORDER: DiaSemana[] = [
   'LUNES',
@@ -134,15 +151,104 @@ export function getDiaSemanaFromIso(fechaIso: string): DiaSemana {
   return JS_DAY_TO_DIA_SEMANA[d.getDay()];
 }
 
-export function getAvailableJsDays(agenda: AgendaProfesionalResponseDTO | null): number[] {
+export function matchesLocationFilter(
+  horario: HorarioProfesionalResponseDTO,
+  locationFilter: LocationFilter = 'ALL',
+): boolean {
+  if (locationFilter === 'ALL') return true;
+  if (locationFilter === 'DOMICILIO') return horario.modalidad === 'DOMICILIO';
+  return horario.modalidad === 'PRESENCIAL' && horario.sedeId === locationFilter.sedeId;
+}
+
+export function getAvailableJsDays(
+  agenda: AgendaProfesionalResponseDTO | null,
+  locationFilter: LocationFilter = 'ALL',
+): number[] {
   if (!agenda) return [];
   const days = new Set<number>();
   for (const horario of agenda.horariosSemanales) {
-    if (horario.activo) {
+    if (horario.activo && matchesLocationFilter(horario, locationFilter)) {
       days.add(DIA_SEMANA_TO_JS_DAY[horario.diaSemana]);
     }
   }
   return Array.from(days);
+}
+
+export interface WeeklyLocationSummary {
+  key: string;
+  modalidad: ModalidadAtencion;
+  label: string;
+  daysLabel: string;
+}
+
+export function summarizeWeeklyLocations(
+  agenda: AgendaProfesionalResponseDTO | null,
+): WeeklyLocationSummary[] {
+  if (!agenda) return [];
+  const groups = new Map<
+    string,
+    { modalidad: ModalidadAtencion; label: string; days: Set<DiaSemana> }
+  >();
+
+  for (const h of agenda.horariosSemanales) {
+    if (!h.activo) continue;
+    const isDom = h.modalidad === 'DOMICILIO';
+    const key = isDom ? 'DOMICILIO' : `SEDE:${h.sedeId ?? 'x'}:${h.consultorioId ?? 'x'}`;
+    const label = isDom
+      ? 'A domicilio'
+      : [h.sedeNombre, h.consultorioCodigo].filter(Boolean).join(' · ') || 'Presencial en sede';
+    const current = groups.get(key) ?? {
+      modalidad: isDom ? 'DOMICILIO' : 'PRESENCIAL',
+      label,
+      days: new Set<DiaSemana>(),
+    };
+    current.days.add(h.diaSemana);
+    groups.set(key, current);
+  }
+
+  return Array.from(groups.entries()).map(([key, g]) => {
+    const orderedDays = DIA_SEMANA_ORDER.filter((d) => g.days.has(d)).map(
+      (d) => DIA_SEMANA_ABBR[d],
+    );
+    return {
+      key,
+      modalidad: g.modalidad,
+      label: g.label,
+      daysLabel: orderedDays.join(', '),
+    };
+  });
+}
+
+export function formatProfesionalUbicacionesSummary(p: ProfesionalResponseDTO): string {
+  const sedesUnicas = Array.from(
+    new Set((p.consultorios ?? []).map((c) => c.sedeNombre).filter(Boolean)),
+  );
+  const parts: string[] = [];
+  if (sedesUnicas.length === 1) {
+    parts.push(sedesUnicas[0]);
+  } else if (sedesUnicas.length > 1) {
+    parts.push(`${sedesUnicas.length} sedes (${sedesUnicas.join(', ')})`);
+  }
+  if (p.atiendeDomicilio) {
+    parts.push('A domicilio');
+  }
+  return parts.join(' · ') || 'Sin ubicación asignada';
+}
+
+export function formatTurnoUbicacion(
+  turno: Pick<TurnoResponseDTO, 'modalidad' | 'direccionDomicilio' | 'sedeId' | 'consultorioId'>,
+  sedeMap: Map<number, SedeResponseDTO>,
+  consultorioMap?: Map<number, ConsultorioResponseDTO>,
+): string {
+  if (turno.modalidad === 'DOMICILIO') {
+    return turno.direccionDomicilio
+      ? `A domicilio · ${turno.direccionDomicilio}`
+      : 'A domicilio';
+  }
+  const sedeNombre = turno.sedeId != null ? sedeMap.get(turno.sedeId)?.nombre : undefined;
+  const consCodigo =
+    turno.consultorioId != null ? consultorioMap?.get(turno.consultorioId)?.codigoNombre : undefined;
+  return [sedeNombre, consCodigo].filter(Boolean).join(' · ') || 'Presencial en sede';
 }
 
 export function buildSlotsForDate(
@@ -150,12 +256,23 @@ export function buildSlotsForDate(
   fechaIso: string,
   duracionMinutos: number,
   busyTurnos: TurnoResponseDTO[] = [],
+  locationFilter: LocationFilter = 'ALL',
 ): TimeSlotItem[] {
   if (!agenda || !fechaIso || duracionMinutos <= 0) return [];
 
+  const activeHorarios = agenda.horariosSemanales.filter((h) => h.activo);
+  const distinctLocations = new Set(
+    activeHorarios.map((h) =>
+      h.modalidad === 'DOMICILIO' ? 'DOMICILIO' : `SEDE:${h.sedeId ?? 'x'}`,
+    ),
+  );
+  const hasDomicilio = activeHorarios.some((h) => h.modalidad === 'DOMICILIO');
+  const showLocationTag =
+    locationFilter === 'ALL' && (distinctLocations.size > 1 || hasDomicilio);
+
   const targetDay = getDiaSemanaFromIso(fechaIso);
-  const matchingRanges = agenda.horariosSemanales.filter(
-    (h) => h.activo && h.diaSemana === targetDay,
+  const matchingRanges = activeHorarios.filter(
+    (h) => h.diaSemana === targetDay && matchesLocationFilter(h, locationFilter),
   );
 
   if (matchingRanges.length === 0) return [];
@@ -172,11 +289,29 @@ export function buildSlotsForDate(
   for (const range of matchingRanges) {
     const rangeStart = parseTimeMinutes(range.horaInicio);
     const rangeEnd = parseTimeMinutes(range.horaFin);
+    const isDomicilio = range.modalidad === 'DOMICILIO';
+    const locationTag = showLocationTag
+      ? isDomicilio
+        ? 'A domicilio'
+        : range.sedeNombre ?? range.consultorioCodigo ?? undefined
+      : undefined;
 
     for (let cursor = rangeStart; cursor + duracionMinutos <= rangeEnd; cursor += duracionMinutos) {
       const slotEnd = cursor + duracionMinutos;
       const horaInicio = formatMinutesToHHmm(cursor);
       const horaFin = formatMinutesToHHmm(slotEnd);
+
+      const commonMeta: Pick<
+        TimeSlotItem,
+        'modalidad' | 'sedeId' | 'sedeNombre' | 'consultorioId' | 'consultorioCodigo' | 'locationTag'
+      > = {
+        modalidad: range.modalidad ?? 'PRESENCIAL',
+        sedeId: range.sedeId ?? null,
+        sedeNombre: range.sedeNombre ?? null,
+        consultorioId: range.consultorioId ?? null,
+        consultorioCodigo: range.consultorioCodigo ?? null,
+        locationTag,
+      };
 
       const bloqueo = bloqueosDelDia.find((b) => {
         const bStart = parseTimeMinutes(b.horaInicio);
@@ -190,6 +325,7 @@ export function buildSlotsForDate(
           horaFin,
           status: 'blocked',
           reason: 'Horario no disponible',
+          ...commonMeta,
         });
         continue;
       }
@@ -206,6 +342,7 @@ export function buildSlotsForDate(
           horaFin,
           status: 'busy',
           reason: 'Horario ocupado',
+          ...commonMeta,
         });
         continue;
       }
@@ -215,6 +352,7 @@ export function buildSlotsForDate(
           horaInicio,
           horaFin,
           status: 'available',
+          ...commonMeta,
         });
       }
     }
