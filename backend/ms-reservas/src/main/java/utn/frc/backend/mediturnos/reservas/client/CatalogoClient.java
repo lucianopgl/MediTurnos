@@ -14,12 +14,14 @@ import org.springframework.web.client.RestClient;
 import utn.frc.backend.mediturnos.common.dto.BloqueoAgendaRequestDTO;
 import utn.frc.backend.mediturnos.common.dto.CompatibilidadRecursoDTO;
 import utn.frc.backend.mediturnos.common.dto.ErrorResponseDTO;
+import utn.frc.backend.mediturnos.common.dto.PackOfertaDTO;
 import utn.frc.backend.mediturnos.common.exception.CoherenciaSedeException;
 import utn.frc.backend.mediturnos.common.exception.RecursoNoDisponibleException;
 import utn.frc.backend.mediturnos.common.exception.RecursoNoEncontradoException;
 import utn.frc.backend.mediturnos.common.exception.ReglaNegocioException;
 import utn.frc.backend.mediturnos.reservas.dto.ContactoProfesionalDTO;
 import utn.frc.backend.mediturnos.reservas.dto.RecursoIdDTO;
+import utn.frc.backend.mediturnos.reservas.dto.ServicioResumenDTO;
 import utn.frc.backend.mediturnos.reservas.dto.TipoRecursoCatalogo;
 
 import java.io.IOException;
@@ -81,6 +83,39 @@ public class CatalogoClient {
                 .retrieve()
                 .onStatus(HttpStatusCode::isError, (request, response) -> manejarErrorCatalogo(response))
                 .body(ContactoProfesionalDTO.class);
+    }
+
+    /**
+     * Obtiene el perfil del profesional autenticado actual (ROL_PROFESIONAL).
+     */
+    public ContactoProfesionalDTO obtenerMiPerfilProfesional() {
+        return catalogoRestClient.get()
+                .uri("/profesionales/mi-perfil")
+                .retrieve()
+                .onStatus(HttpStatusCode::isError, (request, response) -> manejarErrorCatalogo(response))
+                .body(ContactoProfesionalDTO.class);
+    }
+
+    /**
+     * Obtiene una oferta de pack de sesiones desde catálogo (ADR 002).
+     */
+    public PackOfertaDTO obtenerPackOferta(Long packOfertaId) {
+        return catalogoRestClient.get()
+                .uri("/packs/{id}", packOfertaId)
+                .retrieve()
+                .onStatus(HttpStatusCode::isError, (request, response) -> manejarErrorCatalogo(response))
+                .body(PackOfertaDTO.class);
+    }
+
+    /**
+     * Obtiene el detalle básico de un servicio médico (precio de lista, duración y nombre).
+     */
+    public ServicioResumenDTO obtenerServicio(Long servicioId) {
+        return catalogoRestClient.get()
+                .uri("/servicios/{id}", servicioId)
+                .retrieve()
+                .onStatus(HttpStatusCode::isError, (request, response) -> manejarErrorCatalogo(response))
+                .body(ServicioResumenDTO.class);
     }
 
     /**

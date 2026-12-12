@@ -1,9 +1,9 @@
-import { CalendarDays, Check, List, Search, UserX, X } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { CalendarDays, Check, List, Search, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { catalogoApi } from '@/api/catalogoApi';
 import { formatApiError } from '@/api/httpClient';
 import { reservasApi } from '@/api/reservasApi';
-import { WeeklyTurnosCalendar } from '@/components/booking';
+import { FinancialStatusBadge, WeeklyTurnosCalendar } from '@/components/booking';
 import {
   AlertBanner,
   Avatar,
@@ -12,6 +12,7 @@ import {
   Card,
   DataTable,
   Input,
+  Modal,
   NavPillGroup,
   Select,
   TurnoStatusBadge,
@@ -26,6 +27,8 @@ import {
 } from '@/lib/scheduleUtils';
 import type {
   ConsultorioResponseDTO,
+  CuentaCorrienteClienteDTO,
+  PackPacienteResponseDTO,
   ProfesionalResponseDTO,
   SedeResponseDTO,
   ServicioResponseDTO,
@@ -45,6 +48,8 @@ export function ProfesionalAgendaView({
   const [servicios, setServicios] = useState<ServicioResponseDTO[]>([]);
   const [sedes, setSedes] = useState<SedeResponseDTO[]>([]);
   const [consultorios, setConsultorios] = useState<ConsultorioResponseDTO[]>([]);
+  const [packs, setPacks] = useState<PackPacienteResponseDTO[]>([]);
+  const [cuentas, setCuentas] = useState<CuentaCorrienteClienteDTO[]>([]);
   const [viewMode, setViewMode] = useState<AgendaViewMode>('semanal');
   const [fechaFiltro, setFechaFiltro] = useState<string>('');
   const [pacienteSearch, setPacienteSearch] = useState<string>('');
@@ -54,7 +59,15 @@ export function ProfesionalAgendaView({
   const [pagoFilter, setPagoFilter] = useState<PagoFilter>('todos');
   const [statusFilter, setStatusFilter] = useState<AgendaFilter>('todos');
   const [loading, setLoading] = useState(true);
-  const [actionId, setActionId] = useState<number | null>(null);
+  const [cierreTurno, setCierreTurno] = useState<TurnoResponseDTO | null>(null);
+  const [cierreAsistio, setCierreAsistio] = useState<'atendido' | 'ausente'>('atendido');
+  const [cierreMontoPago, setCierreMontoPago] = useState<string>('0');
+  const [cierreMedioPago, setCierreMedioPago] = useState<string>('EFECTIVO');
+  const [cierreCuotaNumero, setCierreCuotaNumero] = useState<string>('');
+  const [cierreComprobante, setCierreComprobante] = useState<string>('');
+  const [cierreObsPago, setCierreObsPago] = useState<string>('');
+  const [cierreDevolverSesion, setCierreDevolverSesion] = useState<boolean>(false);
+  const [submittingCierre, setSubmittingCierre] = useState<boolean>(false);
   const [errorBanner, setErrorBanner] = useState<ReturnType<typeof formatApiError> | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
@@ -62,7 +75,7 @@ export function ProfesionalAgendaView({
     setLoading(true);
     setErrorBanner(null);
     try {
-      const [turnosData, servsData, sedesData, consData] = await Promise.all([
+      const [turnosData, servsData, sedesData, consData, packsData, cuentasData] = await Promise.all([
         reservasApi.listarTurnos({
           profesionalId: profesional.id,
           fecha: fechaFiltro || undefined,
@@ -70,6 +83,8 @@ export function ProfesionalAgendaView({
         catalogoApi.listarServicios(),
         catalogoApi.listarSedes(),
         catalogoApi.listarConsultorios(),
+        reservasApi.listarPacksPaciente({ profesionalId: profesional.id }).catch(() => []),
+        reservasApi.listarCuentasCorrientes(profesional.id).catch(() => []),
       ]);
       setTurnos(
         [...turnosData].sort((a, b) =>
@@ -79,6 +94,8 @@ export function ProfesionalAgendaView({
       setServicios(servsData);
       setSedes(sedesData);
       setConsultorios(consData);
+      setPacks(packsData);
+      setCuentas(cuentasData);
     } catch (err) {
       setErrorBanner(formatApiError(err));
     } finally {
@@ -95,6 +112,11 @@ export function ProfesionalAgendaView({
   const consultorioMap = useMemo(
     () => new Map(consultorios.map((c) => [c.id, c])),
     [consultorios],
+  );
+  const packMap = useMemo(() => new Map(packs.map((p) => [p.id, p])), [packs]);
+  const saldoFavorMap = useMemo(
+    () => new Map(cuentas.map((c) => [c.pacienteId, c.saldoFavor])),
+    [cuentas],
   );
 
   const ubicacionOptions = useMemo(() => {
@@ -221,57 +243,90 @@ export function ProfesionalAgendaView({
     setStatusFilter('todos');
   };
 
-  const handleCerrarAtencion = useCallback(
-    async (turno: TurnoResponseDTO, asistio: boolean) => {
-      setActionId(turno.id);
+  const openCierreModal = useCallback(
+    (turno: TurnoResponseDTO) => {
+      setCierreTurno(turno);
+      setCierreAsistio('atendido');
+      setCierreMedioPago('EFECTIVO');
+      setCierreCuotaNumero('');
+      setCierreComprobante('');
+      setCierreObsPago('');
+      setCierreDevolverSesion(false);
       setErrorBanner(null);
-      setSuccessMsg(null);
-      try {
-        const updated = await reservasApi.cerrarAtencion(turno.id, { asistio });
-        setSuccessMsg(
-          updated.estado === 'ATENDIDO'
-            ? 'La consulta fue marcada como atendida.'
-            : 'Se registró la ausencia del paciente.',
-        );
-        await cargarAgenda();
-      } catch (err) {
-        setErrorBanner(formatApiError(err));
-      } finally {
-        setActionId(null);
+
+      if (turno.packPacienteId) {
+        const pk = packMap.get(turno.packPacienteId);
+        const cuotaAct = pk?.cuotas.find((q) => q.numeroCuota === pk.cuotaActualNumero);
+        const montoSugerido = cuotaAct && cuotaAct.saldoPendiente > 0 ? cuotaAct.saldoPendiente : 0;
+        setCierreMontoPago(String(montoSugerido));
+      } else {
+        setCierreMontoPago(String(turno.saldoPendiente > 0 ? turno.saldoPendiente : 0));
       }
     },
-    [cargarAgenda],
+    [packMap],
   );
+
+  const handleConfirmCierre = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!cierreTurno) return;
+    setSubmittingCierre(true);
+    setErrorBanner(null);
+    setSuccessMsg(null);
+    try {
+      const asistio = cierreAsistio === 'atendido';
+      const montoNum = Number(cierreMontoPago) || 0;
+      const updated = await reservasApi.cerrarAtencion(cierreTurno.id, {
+        asistio,
+        registrarPago: asistio && montoNum > 0,
+        montoPago: asistio && montoNum > 0 ? montoNum : undefined,
+        medioPago: asistio && montoNum > 0 ? cierreMedioPago : undefined,
+        comprobanteReferencia:
+          asistio && montoNum > 0 && cierreComprobante.trim() ? cierreComprobante.trim() : undefined,
+        cuotaNumeroPack:
+          asistio && montoNum > 0 && cierreCuotaNumero ? Number(cierreCuotaNumero) : undefined,
+        observacionesPago:
+          asistio && montoNum > 0 && cierreObsPago.trim() ? cierreObsPago.trim() : undefined,
+        devolverSesionPack: !asistio && cierreTurno.packPacienteId ? cierreDevolverSesion : undefined,
+      });
+      setCierreTurno(null);
+      if (updated.estado === 'ATENDIDO') {
+        setSuccessMsg(
+          montoNum > 0
+            ? `Consulta #${updated.id} marcada como atendida con cobro de ${formatArs(montoNum)}.`
+            : `Consulta #${updated.id} marcada como atendida.${updated.saldoPendiente > 0 ? ` Saldo pendiente: ${formatArs(updated.saldoPendiente)}.` : ''}`,
+        );
+      } else {
+        setSuccessMsg(
+          updated.sesionPackDevuelta
+            ? `Ausencia registrada en turno #${updated.id} y sesión devuelta al pack.`
+            : `Se registró la ausencia del paciente en turno #${updated.id}.`,
+        );
+      }
+      await cargarAgenda();
+    } catch (err) {
+      setErrorBanner(formatApiError(err));
+    } finally {
+      setSubmittingCierre(false);
+    }
+  };
 
   const renderAsistenciaActions = useCallback(
     (t: TurnoResponseDTO) =>
-      t.estado === 'CONFIRMADO' ? (
+      t.estado === 'CONFIRMADO' || t.estado === 'RESERVADO' ? (
         <div className="flex flex-wrap justify-end gap-2">
           <Button
             variant="primary"
             size="sm"
-            loading={actionId === t.id}
             leftIcon={<Check className="h-3.5 w-3.5" />}
-            onClick={() => void handleCerrarAtencion(t, true)}
+            onClick={() => openCierreModal(t)}
           >
-            Atendido
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            loading={actionId === t.id}
-            leftIcon={<UserX className="h-3.5 w-3.5" />}
-            onClick={() => void handleCerrarAtencion(t, false)}
-          >
-            Ausente
+            Cerrar / Cobrar
           </Button>
         </div>
       ) : (
-        <span className="text-caption text-muted">
-          {t.estado === 'RESERVADO' ? 'Pago pendiente' : '—'}
-        </span>
+        <span className="text-caption text-muted">—</span>
       ),
-    [actionId, handleCerrarAtencion],
+    [openCierreModal],
   );
 
   const columns: Array<DataTableColumn<TurnoResponseDTO>> = useMemo(
@@ -318,13 +373,37 @@ export function ProfesionalAgendaView({
       },
       {
         key: 'costo',
-        header: 'Arancel',
+        header: 'Arancel y Pack',
         align: 'right',
         mono: true,
         render: (t) => (
           <div>
-            <div>{formatArs(t.costoAcordado)}</div>
-            <div className="text-caption text-muted">{t.pagado ? 'Abonado' : 'Pendiente'}</div>
+            {t.packPacienteId ? (
+              <>
+                <div className="text-brand-accent font-medium">
+                  Pack · Ses. {t.numeroSesionPack ?? '-'}/{t.packCantidadSesionesTotal ?? '-'}
+                </div>
+                {t.packCuotaActualNumero != null && t.packCantidadCuotas != null && (
+                  <div className="text-caption text-muted">
+                    Cuota {t.packCuotaActualNumero}/{t.packCantidadCuotas}
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                <div>{formatArs(t.costoAcordado)}</div>
+                <div className="text-caption text-muted">
+                  {t.pagado
+                    ? 'Saldado'
+                    : t.montoPagado > 0
+                      ? `Falta ${formatArs(t.saldoPendiente)}`
+                      : `Pendiente ${formatArs(t.saldoPendiente)}`}
+                  {t.porcentajeDescuento > 0 && t.categoriaClienteNombre
+                    ? ` · ${t.categoriaClienteNombre} -${t.porcentajeDescuento}%`
+                    : ''}
+                </div>
+              </>
+            )}
           </div>
         ),
       },
@@ -554,6 +633,200 @@ export function ProfesionalAgendaView({
           }
         />
       )}
+
+      {/* Modal Cierre de Atención y Cobro Integrado */}
+      <Modal
+        open={Boolean(cierreTurno)}
+        onClose={() => setCierreTurno(null)}
+        title={`Cierre de atención · Turno #${cierreTurno?.id ?? ''}`}
+        description={
+          cierreTurno
+            ? `${cierreTurno.pacienteNombreCompleto} · ${cierreTurno.fecha} ${formatTimeShort(cierreTurno.horaInicio)} hs`
+            : undefined
+        }
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setCierreTurno(null)}>
+              Cancelar
+            </Button>
+            <Button
+              variant="primary"
+              loading={submittingCierre}
+              onClick={(e) => void handleConfirmCierre(e as unknown as FormEvent)}
+            >
+              Confirmar cierre
+            </Button>
+          </>
+        }
+      >
+        {cierreTurno && (
+          <form onSubmit={(e) => void handleConfirmCierre(e)} className="space-y-4">
+            <div className="flex justify-center">
+              <NavPillGroup<'atendido' | 'ausente'>
+                ariaLabel="Resultado de asistencia"
+                value={cierreAsistio}
+                onChange={setCierreAsistio}
+                items={[
+                  { id: 'atendido', label: 'Asistió (Atendido)' },
+                  { id: 'ausente', label: 'Ausente' },
+                ]}
+              />
+            </div>
+
+            {cierreAsistio === 'atendido' ? (
+              (() => {
+                const pack = cierreTurno.packPacienteId
+                  ? packMap.get(cierreTurno.packPacienteId) ?? null
+                  : null;
+                const saldoFavor = saldoFavorMap.get(cierreTurno.pacienteId) ?? 0;
+                const saldoObjetivo = pack ? pack.saldoPendiente : cierreTurno.saldoPendiente;
+                const montoNum = Number(cierreMontoPago) || 0;
+                const excedente =
+                  cierreMedioPago !== 'SALDO_FAVOR' && montoNum > saldoObjetivo
+                    ? Number((montoNum - saldoObjetivo).toFixed(2))
+                    : 0;
+
+                return (
+                  <div className="space-y-3">
+                    {pack ? (
+                      <div className="rounded-lg border border-hairline bg-surface-soft p-3.5 space-y-1.5 text-body-sm">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-ink">
+                            {pack.nombrePack} (Sesión {cierreTurno.numeroSesionPack}/{pack.cantidadSesionesTotal})
+                          </span>
+                          <FinancialStatusBadge estado={pack.estadoFinanciero} />
+                        </div>
+                        <div className="text-brand-accent font-medium">{pack.resumenCuotaActual}</div>
+                        <div className="text-caption text-muted">
+                          Saldo total pendiente del pack:{' '}
+                          <span className="font-mono-tabular text-ink">
+                            {formatArs(pack.saldoPendiente)}
+                          </span>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="rounded-lg border border-hairline bg-surface-soft p-3.5 text-body-sm space-y-1">
+                        <div className="flex justify-between">
+                          <span className="text-muted">Acordado</span>
+                          <span className="font-mono-tabular text-ink">
+                            {formatArs(cierreTurno.costoAcordado)}
+                            {cierreTurno.porcentajeDescuento > 0 && cierreTurno.categoriaClienteNombre
+                              ? ` (${cierreTurno.categoriaClienteNombre} -${cierreTurno.porcentajeDescuento}%)`
+                              : ''}
+                          </span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-muted">Saldo pendiente</span>
+                          <span className="font-mono-tabular font-semibold text-ink">
+                            {formatArs(cierreTurno.saldoPendiente)}
+                          </span>
+                        </div>
+                      </div>
+                    )}
+
+                    {saldoObjetivo > 0 && (
+                      <>
+                        <Select
+                          label="Medio de pago"
+                          value={cierreMedioPago}
+                          onChange={(e) => setCierreMedioPago(e.target.value)}
+                          options={[
+                            { value: 'EFECTIVO', label: 'Efectivo' },
+                            { value: 'TRANSFERENCIA', label: 'Transferencia Bancaria' },
+                            { value: 'MERCADOPAGO_QR', label: 'Mercado Pago / QR' },
+                            { value: 'TARJETA_DEBITO', label: 'Tarjeta de Débito' },
+                            ...(saldoFavor > 0
+                              ? [
+                                  {
+                                    value: 'SALDO_FAVOR',
+                                    label: `Saldo a favor (${formatArs(saldoFavor)} disponible)`,
+                                  },
+                                ]
+                              : []),
+                          ]}
+                        />
+
+                        {pack && (
+                          <Select
+                            label="Imputar pago a cuota"
+                            value={cierreCuotaNumero}
+                            onChange={(e) => setCierreCuotaNumero(e.target.value)}
+                            options={[
+                              { value: '', label: `Automático (${pack.resumenCuotaActual})` },
+                              ...pack.cuotas
+                                .filter((q) => q.saldoPendiente > 0)
+                                .map((q) => ({
+                                  value: String(q.numeroCuota),
+                                  label: `Cuota ${q.numeroCuota} · faltan ${formatArs(q.saldoPendiente)}`,
+                                })),
+                            ]}
+                          />
+                        )}
+
+                        <Input
+                          label="Monto cobrado ahora ($)"
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          mono
+                          value={cierreMontoPago}
+                          onChange={(e) => setCierreMontoPago(e.target.value)}
+                          helperText="Ingresá $0 para dejar el saldo pendiente, menos para pago parcial, o más para saldo a favor."
+                        />
+
+                        {excedente > 0 && (
+                          <AlertBanner variant="info" title="Excedente a saldo a favor">
+                            Se acreditarán <strong>{formatArs(excedente)}</strong> como saldo a favor del
+                            paciente.
+                          </AlertBanner>
+                        )}
+
+                        {montoNum > 0 && (
+                          <>
+                            <Input
+                              label="Comprobante"
+                              mono
+                              placeholder="Opcional en efectivo (autogenerado)"
+                              value={cierreComprobante}
+                              onChange={(e) => setCierreComprobante(e.target.value)}
+                            />
+                            <Input
+                              label="Observaciones del cobro"
+                              placeholder="Opcional..."
+                              value={cierreObsPago}
+                              onChange={(e) => setCierreObsPago(e.target.value)}
+                            />
+                          </>
+                        )}
+                      </>
+                    )}
+                  </div>
+                );
+              })()
+            ) : (
+              <div className="space-y-3">
+                <AlertBanner variant="warning" title="Registrar ausencia">
+                  El turno pasará a estado <strong>AUSENTE</strong>.
+                </AlertBanner>
+                {cierreTurno.packPacienteId && (
+                  <label className="flex items-start gap-2.5 rounded-lg border border-hairline p-3 text-body-sm text-ink cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={cierreDevolverSesion}
+                      onChange={(e) => setCierreDevolverSesion(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 rounded border-hairline accent-brand-accent"
+                    />
+                    <span>
+                      Devolver esta sesión al pack del paciente (ausencia justificada; si no se marca,
+                      la sesión queda consumida).
+                    </span>
+                  </label>
+                )}
+              </div>
+            )}
+          </form>
+        )}
+      </Modal>
     </div>
   );
 }

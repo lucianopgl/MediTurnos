@@ -120,6 +120,22 @@ CREATE TABLE IF NOT EXISTS schema_catalogo.servicio_equipamientos (
     CONSTRAINT uk_servicio_equipamiento UNIQUE (servicio_id, equipamiento_id)
 );
 
+CREATE TABLE IF NOT EXISTS schema_catalogo.packs_oferta (
+    id BIGSERIAL PRIMARY KEY,
+    profesional_id BIGINT NOT NULL REFERENCES schema_catalogo.profesionales(id),
+    servicio_id BIGINT NOT NULL REFERENCES schema_catalogo.servicios(id),
+    nombre VARCHAR(150) NOT NULL,
+    descripcion VARCHAR(300),
+    cantidad_sesiones INT NOT NULL CHECK (cantidad_sesiones >= 2),
+    precio_total NUMERIC(10, 2) NOT NULL CHECK (precio_total >= 0),
+    cantidad_cuotas_default INT NOT NULL CHECK (cantidad_cuotas_default >= 1 AND cantidad_cuotas_default <= cantidad_sesiones),
+    dias_vigencia INT CHECK (dias_vigencia IS NULL OR dias_vigencia >= 1),
+    activo BOOLEAN NOT NULL DEFAULT TRUE
+);
+
+CREATE INDEX IF NOT EXISTS idx_packs_oferta_prof_serv
+    ON schema_catalogo.packs_oferta(profesional_id, servicio_id, activo);
+
 CREATE INDEX IF NOT EXISTS idx_prof_consultorios_prof
     ON schema_catalogo.profesional_consultorios(profesional_id);
 
@@ -154,6 +170,74 @@ CREATE TABLE IF NOT EXISTS schema_reservas.pacientes (
     fecha_alta TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS schema_reservas.categorias_cliente_profesional (
+    id BIGSERIAL PRIMARY KEY,
+    profesional_id BIGINT NOT NULL,
+    nombre VARCHAR(80) NOT NULL,
+    porcentaje_descuento NUMERIC(5, 2) NOT NULL CHECK (porcentaje_descuento >= 0 AND porcentaje_descuento <= 100),
+    es_por_defecto BOOLEAN NOT NULL DEFAULT FALSE,
+    activo BOOLEAN NOT NULL DEFAULT TRUE,
+    CONSTRAINT uk_cat_prof_nombre UNIQUE (profesional_id, nombre)
+);
+
+CREATE TABLE IF NOT EXISTS schema_reservas.paciente_categorias_profesional (
+    id BIGSERIAL PRIMARY KEY,
+    paciente_id BIGINT NOT NULL REFERENCES schema_reservas.pacientes(id),
+    profesional_id BIGINT NOT NULL,
+    categoria_id BIGINT NOT NULL REFERENCES schema_reservas.categorias_cliente_profesional(id),
+    observaciones VARCHAR(255),
+    fecha_actualizacion TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uk_pac_prof_categoria UNIQUE (paciente_id, profesional_id)
+);
+
+CREATE TABLE IF NOT EXISTS schema_reservas.saldos_favor_paciente_profesional (
+    id BIGSERIAL PRIMARY KEY,
+    paciente_id BIGINT NOT NULL REFERENCES schema_reservas.pacientes(id),
+    profesional_id BIGINT NOT NULL,
+    saldo_favor NUMERIC(10, 2) NOT NULL DEFAULT 0.00 CHECK (saldo_favor >= 0),
+    fecha_actualizacion TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uk_saldo_favor_pac_prof UNIQUE (paciente_id, profesional_id)
+);
+
+CREATE TABLE IF NOT EXISTS schema_reservas.packs_paciente (
+    id BIGSERIAL PRIMARY KEY,
+    paciente_id BIGINT NOT NULL REFERENCES schema_reservas.pacientes(id),
+    profesional_id BIGINT NOT NULL,
+    servicio_id BIGINT NOT NULL,
+    pack_oferta_id BIGINT,
+    nombre_pack VARCHAR(150) NOT NULL,
+    cantidad_sesiones_total INT NOT NULL CHECK (cantidad_sesiones_total >= 1),
+    sesiones_consumidas INT NOT NULL DEFAULT 0 CHECK (sesiones_consumidas >= 0),
+    sesiones_ejecutadas INT NOT NULL DEFAULT 0 CHECK (sesiones_ejecutadas >= 0),
+    precio_lista_unitario NUMERIC(10, 2) NOT NULL CHECK (precio_lista_unitario >= 0),
+    precio_total NUMERIC(10, 2) NOT NULL CHECK (precio_total >= 0),
+    cantidad_cuotas INT NOT NULL CHECK (cantidad_cuotas >= 1),
+    monto_pagado NUMERIC(10, 2) NOT NULL DEFAULT 0.00 CHECK (monto_pagado >= 0),
+    saldo_pendiente NUMERIC(10, 2) NOT NULL CHECK (saldo_pendiente >= 0),
+    estado VARCHAR(30) NOT NULL,
+    fecha_compra TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    fecha_vencimiento DATE,
+    CONSTRAINT chk_pack_pac_estado CHECK (estado IN ('ACTIVO', 'COMPLETADO', 'VENCIDO', 'CANCELADO'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_packs_pac_pac_prof
+    ON schema_reservas.packs_paciente(paciente_id, profesional_id, estado);
+
+CREATE TABLE IF NOT EXISTS schema_reservas.cuotas_pack (
+    id BIGSERIAL PRIMARY KEY,
+    pack_paciente_id BIGINT NOT NULL REFERENCES schema_reservas.packs_paciente(id) ON DELETE CASCADE,
+    numero_cuota INT NOT NULL CHECK (numero_cuota >= 1),
+    sesion_referencia INT NOT NULL CHECK (sesion_referencia >= 1),
+    monto_esperado NUMERIC(10, 2) NOT NULL CHECK (monto_esperado >= 0),
+    monto_pagado NUMERIC(10, 2) NOT NULL DEFAULT 0.00 CHECK (monto_pagado >= 0),
+    saldo_pendiente NUMERIC(10, 2) NOT NULL CHECK (saldo_pendiente >= 0),
+    estado VARCHAR(20) NOT NULL,
+    fecha_ultimo_pago TIMESTAMP,
+    ultimo_turno_id BIGINT,
+    CONSTRAINT uk_cuota_pack_num UNIQUE (pack_paciente_id, numero_cuota),
+    CONSTRAINT chk_cuota_pack_estado CHECK (estado IN ('PENDIENTE', 'PARCIAL', 'PAGADA'))
+);
+
 CREATE TABLE IF NOT EXISTS schema_reservas.turnos (
     id BIGSERIAL PRIMARY KEY,
     paciente_id BIGINT NOT NULL REFERENCES schema_reservas.pacientes(id),
@@ -166,7 +250,15 @@ CREATE TABLE IF NOT EXISTS schema_reservas.turnos (
     fecha DATE NOT NULL,
     hora_inicio TIME NOT NULL,
     hora_fin TIME NOT NULL,
+    precio_lista NUMERIC(10, 2) NOT NULL DEFAULT 0.00 CHECK (precio_lista >= 0),
+    porcentaje_descuento NUMERIC(5, 2) NOT NULL DEFAULT 0.00 CHECK (porcentaje_descuento >= 0 AND porcentaje_descuento <= 100),
+    categoria_cliente_nombre VARCHAR(80),
     costo_acordado NUMERIC(10, 2) NOT NULL CHECK (costo_acordado >= 0),
+    monto_pagado NUMERIC(10, 2) NOT NULL DEFAULT 0.00 CHECK (monto_pagado >= 0),
+    saldo_pendiente NUMERIC(10, 2) NOT NULL DEFAULT 0.00 CHECK (saldo_pendiente >= 0),
+    pack_paciente_id BIGINT REFERENCES schema_reservas.packs_paciente(id),
+    numero_sesion_pack INT,
+    sesion_pack_devuelta BOOLEAN NOT NULL DEFAULT FALSE,
     estado VARCHAR(40) NOT NULL,
     pagado BOOLEAN NOT NULL DEFAULT FALSE,
     fecha_creacion TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -197,12 +289,27 @@ CREATE TABLE IF NOT EXISTS schema_reservas.turno_equipamientos (
 
 CREATE TABLE IF NOT EXISTS schema_reservas.pagos (
     id BIGSERIAL PRIMARY KEY,
-    turno_id BIGINT NOT NULL REFERENCES schema_reservas.turnos(id),
+    turno_id BIGINT REFERENCES schema_reservas.turnos(id),
+    pack_paciente_id BIGINT REFERENCES schema_reservas.packs_paciente(id),
+    paciente_id BIGINT NOT NULL REFERENCES schema_reservas.pacientes(id),
+    profesional_id BIGINT NOT NULL,
+    tipo_pago VARCHAR(20) NOT NULL DEFAULT 'TURNO',
     comprobante_referencia VARCHAR(100) NOT NULL UNIQUE,
     medio_pago VARCHAR(50) NOT NULL,
     monto NUMERIC(10, 2) NOT NULL CHECK (monto > 0),
+    excedente_saldo_favor NUMERIC(10, 2) NOT NULL DEFAULT 0.00 CHECK (excedente_saldo_favor >= 0),
+    observaciones VARCHAR(255),
     estado_pago VARCHAR(30) NOT NULL,
-    fecha_pago TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    fecha_pago TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT chk_pago_tipo CHECK (tipo_pago IN ('TURNO', 'PACK_CUOTA'))
+);
+
+CREATE TABLE IF NOT EXISTS schema_reservas.imputaciones_pago_cuota (
+    id BIGSERIAL PRIMARY KEY,
+    pago_id BIGINT NOT NULL REFERENCES schema_reservas.pagos(id) ON DELETE CASCADE,
+    cuota_pack_id BIGINT NOT NULL REFERENCES schema_reservas.cuotas_pack(id) ON DELETE CASCADE,
+    monto_imputado NUMERIC(10, 2) NOT NULL CHECK (monto_imputado > 0),
+    turno_id BIGINT REFERENCES schema_reservas.turnos(id)
 );
 
 CREATE TABLE IF NOT EXISTS schema_reservas.notificaciones (
@@ -322,6 +429,15 @@ INSERT INTO schema_catalogo.horarios_profesional (id, profesional_id, dia_semana
     (10, 2, 'VIERNES',   '09:00:00', '14:00:00', 'PRESENCIAL', 4,    TRUE)
 ON CONFLICT (id) DO NOTHING;
 
+-- 10. Ofertas de Packs de Sesiones por Profesional (schema_catalogo.packs_oferta)
+INSERT INTO schema_catalogo.packs_oferta (
+    id, profesional_id, servicio_id, nombre, descripcion, cantidad_sesiones, precio_total, cantidad_cuotas_default, dias_vigencia, activo
+) VALUES
+    (1, 1, 5, 'Pack 4 Controles Cardiológicos', '4 consultas cardiológicas clínicas con precio promocional y cuotas flexibles', 4, 48000.00, 4, 90, TRUE),
+    (2, 1, 1, 'Pack 3 Evaluaciones con ECG', '3 consultas cardiológicas con electrocardiograma incluido', 3, 39000.00, 3, 60, TRUE),
+    (3, 2, 5, 'Pack 4 Controles Cardiológicos Dra. Martínez', '4 consultas clínicas con precio especial presencial o domiciliario', 4, 48000.00, 4, 90, TRUE)
+ON CONFLICT (id) DO NOTHING;
+
 -- =============================================================================
 -- SEED DATA — RESERVAS, PACIENTES Y TURNOS DE PRUEBA (schema_reservas)
 -- =============================================================================
@@ -332,20 +448,59 @@ INSERT INTO schema_reservas.pacientes (id, keycloak_sub, dni, nombre, apellido, 
     (2, '00000000-0000-0000-0000-000000000005', '42333444', 'María', 'Gómez', 'paciente.gomez@mediturnos.com.ar', '+5493515550202', 'Av. Colón 1280, Córdoba', 0, TRUE)
 ON CONFLICT (id) DO NOTHING;
 
--- 2. Turnos Semilla para Pruebas Reproducibles (CV-02, CV-04, CV-06, CV-07)
--- Turno #1: RESERVADO (pagado=false) el próximo Lunes 2026-11-16 de 09:00 a 09:30 con Dr. González (Box 101, Equipo #2)
---           Sirve para probar CV-04 (Confirmación de pago) y CV-02 (Colisión si Dra. Martínez intenta reservar de 09:00 a 09:30 en Box 101).
--- Turno #2: CONFIRMADO (pagado=true) el Martes 2026-11-17 de 10:00 a 10:45 con Dr. González (Ecocardiograma Doppler, Equipos #1 y #2).
---           Sirve para probar CV-06 (Bloqueo de agenda médica del Dr. González en esa fecha).
--- Turno #3: PENDIENTE_REPROGRAMACION con pagado=true (ya abonado previamente).
---           Sirve para probar directamente CV-07 (Reprogramación prioritaria sin doble cobro -> pasa directo a CONFIRMADO).
+-- 1b. Categorías de Clientes por Profesional y Asignaciones
+INSERT INTO schema_reservas.categorias_cliente_profesional (id, profesional_id, nombre, porcentaje_descuento, es_por_defecto, activo) VALUES
+    (1, 1, 'Esporádico', 0.00,  TRUE,  TRUE),
+    (2, 1, 'Habitual',   15.00, FALSE, TRUE),
+    (3, 1, 'VIP',        25.00, FALSE, TRUE),
+    (4, 2, 'Esporádico', 0.00,  TRUE,  TRUE),
+    (5, 2, 'Habitual',   10.00, FALSE, TRUE),
+    (6, 2, 'VIP',        20.00, FALSE, TRUE)
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO schema_reservas.paciente_categorias_profesional (id, paciente_id, profesional_id, categoria_id, observaciones) VALUES
+    (1, 1, 1, 2, 'Paciente en seguimiento cardiológico habitual'),
+    (2, 2, 1, 3, 'Paciente VIP con control integral')
+ON CONFLICT (id) DO NOTHING;
+
+-- 1c. Packs de Pacientes y Plan de Cuotas (demuestra aislamiento por profesional: ATRASADO con Dr. González, ADELANTADO con Dra. Martínez)
+INSERT INTO schema_reservas.packs_paciente (
+    id, paciente_id, profesional_id, servicio_id, pack_oferta_id, nombre_pack,
+    cantidad_sesiones_total, sesiones_consumidas, sesiones_ejecutadas,
+    precio_lista_unitario, precio_total, cantidad_cuotas, monto_pagado, saldo_pendiente, estado, fecha_vencimiento
+) VALUES
+    (1, 1, 1, 5, 1, 'Pack 4 Controles Cardiológicos',               4, 2, 2, 14000.00, 48000.00, 4, 18000.00, 30000.00, 'ACTIVO', CURRENT_DATE + 90),
+    (2, 1, 2, 5, 3, 'Pack 4 Controles Cardiológicos Dra. Martínez', 4, 1, 1, 14000.00, 48000.00, 4, 24000.00, 24000.00, 'ACTIVO', CURRENT_DATE + 90)
+ON CONFLICT (id) DO NOTHING;
+
+-- 2. Turnos Semilla para Pruebas Reproducibles (CV-02, CV-04, CV-06, CV-07 + historial de packs)
 INSERT INTO schema_reservas.turnos (
     id, paciente_id, profesional_id, servicio_id, consultorio_id, sede_id,
-    modalidad, direccion_domicilio, fecha, hora_inicio, hora_fin, costo_acordado, estado, pagado
+    modalidad, direccion_domicilio, fecha, hora_inicio, hora_fin,
+    precio_lista, porcentaje_descuento, categoria_cliente_nombre, costo_acordado, monto_pagado, saldo_pendiente,
+    pack_paciente_id, numero_sesion_pack, sesion_pack_devuelta, estado, pagado
 ) VALUES
-    (1, 1, 1, 1, 1, 1, 'PRESENCIAL', NULL, '2026-11-16', '09:00:00', '09:30:00', 15000.00, 'RESERVADO', FALSE),
-    (2, 1, 1, 2, 1, 1, 'PRESENCIAL', NULL, '2026-11-17', '10:00:00', '10:45:00', 32000.00, 'CONFIRMADO', TRUE),
-    (3, 2, 1, 1, 1, 1, 'PRESENCIAL', NULL, '2026-11-18', '11:00:00', '11:30:00', 15000.00, 'PENDIENTE_REPROGRAMACION', TRUE)
+    (1, 1, 1, 1, 1, 1,    'PRESENCIAL', NULL, '2026-11-16', '09:00:00', '09:30:00', 15000.00, 0.00, 'Esporádico', 15000.00,     0.00, 15000.00, NULL, NULL, FALSE, 'RESERVADO', FALSE),
+    (2, 1, 1, 2, 1, 1,    'PRESENCIAL', NULL, '2026-11-17', '10:00:00', '10:45:00', 32000.00, 0.00, 'Esporádico', 32000.00, 32000.00,     0.00, NULL, NULL, FALSE, 'CONFIRMADO', TRUE),
+    (3, 2, 1, 1, 1, 1,    'PRESENCIAL', NULL, '2026-11-18', '11:00:00', '11:30:00', 15000.00, 0.00, 'Esporádico', 15000.00, 15000.00,     0.00, NULL, NULL, FALSE, 'PENDIENTE_REPROGRAMACION', TRUE),
+    (4, 1, 1, 5, 1, 1,    'PRESENCIAL', NULL, '2026-11-02', '09:00:00', '09:30:00', 14000.00, 0.00, 'Pack de sesiones', 0.00, 0.00, 0.00, 1, 1, FALSE, 'ATENDIDO', TRUE),
+    (5, 1, 1, 5, 1, 1,    'PRESENCIAL', NULL, '2026-11-09', '09:00:00', '09:30:00', 14000.00, 0.00, 'Pack de sesiones', 0.00, 0.00, 0.00, 1, 2, FALSE, 'ATENDIDO', TRUE),
+    (6, 1, 2, 5, NULL, NULL, 'DOMICILIO', 'Bv. San Juan 450, Piso 3, Córdoba', '2026-11-05', '10:00:00', '10:30:00', 14000.00, 0.00, 'Pack de sesiones', 0.00, 0.00, 0.00, 2, 1, FALSE, 'ATENDIDO', TRUE)
+ON CONFLICT (id) DO NOTHING;
+
+-- Cuotas del Pack #1 (ATRASADO: asistió 2 sesiones, pagó 1 completa y $6.000 parcial de la Cuota 2)
+-- Cuotas del Pack #2 (ADELANTADO: asistió 1 sesión, adelantó y pagó Cuotas 1 y 2 completas -> va por Cuota 3)
+INSERT INTO schema_reservas.cuotas_pack (
+    id, pack_paciente_id, numero_cuota, sesion_referencia, monto_esperado, monto_pagado, saldo_pendiente, estado, fecha_ultimo_pago, ultimo_turno_id
+) VALUES
+    (1, 1, 1, 1, 12000.00, 12000.00,     0.00, 'PAGADA',    CURRENT_TIMESTAMP, 4),
+    (2, 1, 2, 2, 12000.00,  6000.00,  6000.00, 'PARCIAL',   CURRENT_TIMESTAMP, 5),
+    (3, 1, 3, 3, 12000.00,     0.00, 12000.00, 'PENDIENTE', NULL, NULL),
+    (4, 1, 4, 4, 12000.00,     0.00, 12000.00, 'PENDIENTE', NULL, NULL),
+    (5, 2, 1, 1, 12000.00, 12000.00,     0.00, 'PAGADA',    CURRENT_TIMESTAMP, 6),
+    (6, 2, 2, 2, 12000.00, 12000.00,     0.00, 'PAGADA',    CURRENT_TIMESTAMP, 6),
+    (7, 2, 3, 3, 12000.00,     0.00, 12000.00, 'PENDIENTE', NULL, NULL),
+    (8, 2, 4, 4, 12000.00,     0.00, 12000.00, 'PENDIENTE', NULL, NULL)
 ON CONFLICT (id) DO NOTHING;
 
 -- 3. Equipamientos asignados a los Turnos Semilla
@@ -356,10 +511,22 @@ INSERT INTO schema_reservas.turno_equipamientos (id, turno_id, equipamiento_id) 
     (4, 3, 2)
 ON CONFLICT (id) DO NOTHING;
 
--- 4. Pagos registrados para los turnos ya abonados (#2 y #3)
-INSERT INTO schema_reservas.pagos (id, turno_id, comprobante_referencia, medio_pago, monto, estado_pago) VALUES
-    (1, 2, 'PAY-SEED-2026-0001', 'TARJETA_DEBITO', 32000.00, 'APROBADO'),
-    (2, 3, 'PAY-SEED-2026-0002', 'TRANSFERENCIA',  15000.00, 'APROBADO')
+-- 4. Pagos registrados para los turnos ya abonados (#2 y #3) y cuotas de packs
+INSERT INTO schema_reservas.pagos (
+    id, turno_id, pack_paciente_id, paciente_id, profesional_id, tipo_pago, comprobante_referencia, medio_pago, monto, excedente_saldo_favor, observaciones, estado_pago
+) VALUES
+    (1, 2,    NULL, 1, 1, 'TURNO',      'PAY-SEED-2026-0001', 'TARJETA_DEBITO', 32000.00, 0.00, 'Pago completo turno #2', 'APROBADO'),
+    (2, 3,    NULL, 2, 1, 'TURNO',      'PAY-SEED-2026-0002', 'TRANSFERENCIA',  15000.00, 0.00, 'Pago completo turno #3', 'APROBADO'),
+    (3, 4,    1,    1, 1, 'PACK_CUOTA', 'EF-SEED-2026-0003',  'EFECTIVO',       12000.00, 0.00, 'Pago Cuota 1/4 al cierre del turno #4', 'APROBADO'),
+    (4, 5,    1,    1, 1, 'PACK_CUOTA', 'EF-SEED-2026-0004',  'EFECTIVO',        6000.00, 0.00, 'Pago parcial Cuota 2/4 en turno #5 (saldo $6.000)', 'APROBADO'),
+    (5, 6,    2,    1, 2, 'PACK_CUOTA', 'EF-SEED-2026-0005',  'EFECTIVO',       24000.00, 0.00, 'Pago Cuota 1 y adelanto Cuota 2/4 en turno #6', 'APROBADO')
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO schema_reservas.imputaciones_pago_cuota (id, pago_id, cuota_pack_id, monto_imputado, turno_id) VALUES
+    (1, 3, 1, 12000.00, 4),
+    (2, 4, 2,  6000.00, 5),
+    (3, 5, 5, 12000.00, 6),
+    (4, 5, 6, 12000.00, 6)
 ON CONFLICT (id) DO NOTHING;
 
 -- 5. Notificaciones de auditoría inicial
@@ -384,9 +551,16 @@ SELECT setval(pg_get_serial_sequence('schema_catalogo.profesional_consultorios',
 SELECT setval(pg_get_serial_sequence('schema_catalogo.profesional_servicios', 'id'), COALESCE((SELECT MAX(id) FROM schema_catalogo.profesional_servicios), 1));
 SELECT setval(pg_get_serial_sequence('schema_catalogo.horarios_profesional', 'id'), COALESCE((SELECT MAX(id) FROM schema_catalogo.horarios_profesional), 1));
 SELECT setval(pg_get_serial_sequence('schema_catalogo.bloqueos_profesional', 'id'), COALESCE((SELECT MAX(id) FROM schema_catalogo.bloqueos_profesional), 1), false);
+SELECT setval(pg_get_serial_sequence('schema_catalogo.packs_oferta', 'id'), COALESCE((SELECT MAX(id) FROM schema_catalogo.packs_oferta), 1));
 
 SELECT setval(pg_get_serial_sequence('schema_reservas.pacientes', 'id'), COALESCE((SELECT MAX(id) FROM schema_reservas.pacientes), 1));
+SELECT setval(pg_get_serial_sequence('schema_reservas.categorias_cliente_profesional', 'id'), COALESCE((SELECT MAX(id) FROM schema_reservas.categorias_cliente_profesional), 1));
+SELECT setval(pg_get_serial_sequence('schema_reservas.paciente_categorias_profesional', 'id'), COALESCE((SELECT MAX(id) FROM schema_reservas.paciente_categorias_profesional), 1));
+SELECT setval(pg_get_serial_sequence('schema_reservas.saldos_favor_paciente_profesional', 'id'), COALESCE((SELECT MAX(id) FROM schema_reservas.saldos_favor_paciente_profesional), 1), false);
+SELECT setval(pg_get_serial_sequence('schema_reservas.packs_paciente', 'id'), COALESCE((SELECT MAX(id) FROM schema_reservas.packs_paciente), 1));
+SELECT setval(pg_get_serial_sequence('schema_reservas.cuotas_pack', 'id'), COALESCE((SELECT MAX(id) FROM schema_reservas.cuotas_pack), 1));
 SELECT setval(pg_get_serial_sequence('schema_reservas.turnos', 'id'), COALESCE((SELECT MAX(id) FROM schema_reservas.turnos), 1));
 SELECT setval(pg_get_serial_sequence('schema_reservas.turno_equipamientos', 'id'), COALESCE((SELECT MAX(id) FROM schema_reservas.turno_equipamientos), 1));
 SELECT setval(pg_get_serial_sequence('schema_reservas.pagos', 'id'), COALESCE((SELECT MAX(id) FROM schema_reservas.pagos), 1));
+SELECT setval(pg_get_serial_sequence('schema_reservas.imputaciones_pago_cuota', 'id'), COALESCE((SELECT MAX(id) FROM schema_reservas.imputaciones_pago_cuota), 1));
 SELECT setval(pg_get_serial_sequence('schema_reservas.notificaciones', 'id'), COALESCE((SELECT MAX(id) FROM schema_reservas.notificaciones), 1));

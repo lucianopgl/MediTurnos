@@ -143,6 +143,20 @@ public class PacienteService {
     }
 
     @Transactional(readOnly = true)
+    public java.util.List<PacienteResponseDTO> listarPacientes(String q) {
+        String filtro = (q != null && !q.isBlank()) ? q.trim().toLowerCase() : null;
+        return pacienteRepository.findAllByOrderByApellidoAscNombreAsc().stream()
+                .filter(p -> Boolean.TRUE.equals(p.getActivo()))
+                .filter(p -> filtro == null
+                        || (p.getNombre() + " " + p.getApellido()).toLowerCase().contains(filtro)
+                        || (p.getApellido() + " " + p.getNombre()).toLowerCase().contains(filtro)
+                        || (p.getDni() != null && p.getDni().toLowerCase().contains(filtro))
+                        || (p.getEmail() != null && p.getEmail().toLowerCase().contains(filtro)))
+                .map(this::mapToDTO)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
     public Paciente obtenerEntidadPorId(Long id) {
         Paciente paciente = pacienteRepository.findById(id)
                 .orElseThrow(() -> new RecursoNoEncontradoException("Paciente no encontrado con id: " + id));

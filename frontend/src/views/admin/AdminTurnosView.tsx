@@ -68,7 +68,8 @@ export function AdminTurnosView() {
 
   // Pago administrativo
   const [pagoTurno, setPagoTurno] = useState<TurnoResponseDTO | null>(null);
-  const [medioPago, setMedioPago] = useState('EFECTIVO_SEDE');
+  const [medioPago, setMedioPago] = useState('EFECTIVO');
+  const [montoPago, setMontoPago] = useState('');
   const [comprobante, setComprobante] = useState('');
   const [paying, setPaying] = useState(false);
 
@@ -221,22 +222,29 @@ export function AdminTurnosView() {
 
   const openPagoModal = useCallback((t: TurnoResponseDTO) => {
     setPagoTurno(t);
-    setComprobante(`ADM-${t.id}-${Date.now().toString().slice(-6)}`);
-    setMedioPago('EFECTIVO_SEDE');
+    setComprobante('');
+    setMedioPago('EFECTIVO');
+    setMontoPago(String(t.saldoPendiente > 0 ? t.saldoPendiente : t.costoAcordado));
   }, []);
 
   const handleConfirmPago = async () => {
     if (!pagoTurno) return;
+    const montoNum = Number(montoPago) || 0;
+    if (montoNum <= 0) return;
     setPaying(true);
     setErrorBanner(null);
     try {
-      await reservasApi.registrarPagoTurno(pagoTurno.id, {
-        comprobanteReferencia: comprobante.trim(),
+      const resp = await reservasApi.registrarPagoTurno(pagoTurno.id, {
+        comprobanteReferencia: comprobante.trim() || undefined,
         medioPago,
-        monto: pagoTurno.costoAcordado,
+        monto: montoNum,
       });
       setPagoTurno(null);
-      setSuccessMsg('Cobro registrado correctamente y turno confirmado.');
+      setSuccessMsg(
+        resp.excedenteSaldoFavor > 0
+          ? `Cobro registrado (${resp.comprobanteReferencia}). Excedente de ${formatArs(resp.excedenteSaldoFavor)} guardado como saldo a favor.`
+          : 'Cobro registrado correctamente.',
+      );
       await cargar();
     } catch (err) {
       setErrorBanner(formatApiError(err));
@@ -301,7 +309,24 @@ export function AdminTurnosView() {
         header: 'Arancel',
         align: 'right',
         mono: true,
-        render: (t) => formatArs(t.costoAcordado),
+        render: (t) => (
+          <div>
+            {t.packPacienteId ? (
+              <span className="text-brand-accent font-medium">
+                Pack · Ses. {t.numeroSesionPack ?? '-'}/{t.packCantidadSesionesTotal ?? '-'}
+              </span>
+            ) : (
+              <>
+                <div>{formatArs(t.costoAcordado)}</div>
+                {!t.pagado && t.saldoPendiente > 0 && (
+                  <div className="text-caption text-warning-ink">
+                    Falta {formatArs(t.saldoPendiente)}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        ),
       },
       {
         key: 'estado',
@@ -313,14 +338,17 @@ export function AdminTurnosView() {
         header: 'Acción',
         align: 'right',
         render: (t) =>
-          t.estado === 'RESERVADO' && !t.pagado ? (
+          !t.packPacienteId &&
+          !t.pagado &&
+          t.saldoPendiente > 0 &&
+          (t.estado === 'RESERVADO' || t.estado === 'CONFIRMADO' || t.estado === 'ATENDIDO') ? (
             <Button
               variant="primary"
               size="sm"
               leftIcon={<CreditCard className="h-3.5 w-3.5" />}
               onClick={() => openPagoModal(t)}
             >
-              Registrar pago
+              Registrar cobro
             </Button>
           ) : (
             <span className="text-caption text-muted">{t.pagado ? 'Abonado' : '—'}</span>
@@ -515,14 +543,17 @@ export function AdminTurnosView() {
               >
                 Ver paciente
               </Button>
-              {t.estado === 'RESERVADO' && !t.pagado && (
+              {!t.packPacienteId &&
+                !t.pagado &&
+                t.saldoPendiente > 0 &&
+                (t.estado === 'RESERVADO' || t.estado === 'CONFIRMADO' || t.estado === 'ATENDIDO') && (
                 <Button
                   variant="primary"
                   size="sm"
                   leftIcon={<CreditCard className="h-3.5 w-3.5" />}
                   onClick={() => openPagoModal(t)}
                 >
-                  Registrar pago
+                  Registrar cobro
                 </Button>
               )}
             </div>
@@ -587,7 +618,12 @@ export function AdminTurnosView() {
             <Button variant="secondary" onClick={() => setPagoTurno(null)}>
               Cancelar
             </Button>
-            <Button variant="primary" loading={paying} onClick={() => void handleConfirmPago()}>
+            <Button
+              variant="primary"
+              loading={paying}
+              disabled={(Number(montoPago) || 0) <= 0}
+              onClick={() => void handleConfirmPago()}
+            >
               Confirmar cobro
             </Button>
           </>
@@ -596,9 +632,9 @@ export function AdminTurnosView() {
         {pagoTurno && (
           <div className="space-y-4">
             <div className="flex justify-between rounded-md bg-surface-soft px-4 py-3 text-body-sm">
-              <span className="text-muted">Monto exacto</span>
+              <span className="text-muted">Saldo pendiente</span>
               <span className="font-mono-tabular text-title-sm text-ink">
-                {formatArs(pagoTurno.costoAcordado)}
+                {formatArs(pagoTurno.saldoPendiente > 0 ? pagoTurno.saldoPendiente : pagoTurno.costoAcordado)}
               </span>
             </div>
             <Select
@@ -606,15 +642,26 @@ export function AdminTurnosView() {
               value={medioPago}
               onChange={(e) => setMedioPago(e.target.value)}
               options={[
-                { value: 'EFECTIVO_SEDE', label: 'Efectivo en Sede' },
+                { value: 'EFECTIVO', label: 'Efectivo' },
                 { value: 'TARJETA_DEBITO', label: 'Tarjeta de Débito' },
                 { value: 'TRANSFERENCIA_BANCARIA', label: 'Transferencia Bancaria' },
+                { value: 'MERCADOPAGO_QR', label: 'Mercado Pago / QR' },
               ]}
+            />
+            <Input
+              label="Monto cobrado ($)"
+              type="number"
+              step="0.01"
+              min="0.01"
+              mono
+              required
+              value={montoPago}
+              onChange={(e) => setMontoPago(e.target.value)}
             />
             <Input
               label="Comprobante"
               mono
-              required
+              placeholder="Opcional en efectivo (autogenerado)"
               value={comprobante}
               onChange={(e) => setComprobante(e.target.value)}
             />

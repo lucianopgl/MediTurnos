@@ -60,8 +60,38 @@ public class Turno {
     @Column(name = "hora_fin", nullable = false)
     private LocalTime horaFin;
 
+    @Column(name = "precio_lista", nullable = false, precision = 10, scale = 2)
+    @Builder.Default
+    private BigDecimal precioLista = BigDecimal.ZERO;
+
+    @Column(name = "porcentaje_descuento", nullable = false, precision = 5, scale = 2)
+    @Builder.Default
+    private BigDecimal porcentajeDescuento = BigDecimal.ZERO;
+
+    @Column(name = "categoria_cliente_nombre", length = 80)
+    private String categoriaClienteNombre;
+
     @Column(name = "costo_acordado", nullable = false, precision = 10, scale = 2)
     private BigDecimal costoAcordado;
+
+    @Column(name = "monto_pagado", nullable = false, precision = 10, scale = 2)
+    @Builder.Default
+    private BigDecimal montoPagado = BigDecimal.ZERO;
+
+    @Column(name = "saldo_pendiente", nullable = false, precision = 10, scale = 2)
+    @Builder.Default
+    private BigDecimal saldoPendiente = BigDecimal.ZERO;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "pack_paciente_id")
+    private PackPaciente packPaciente;
+
+    @Column(name = "numero_sesion_pack")
+    private Integer numeroSesionPack;
+
+    @Column(name = "sesion_pack_devuelta", nullable = false)
+    @Builder.Default
+    private Boolean sesionPackDevuelta = false;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 40)

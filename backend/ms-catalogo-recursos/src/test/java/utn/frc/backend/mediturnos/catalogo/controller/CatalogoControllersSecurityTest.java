@@ -18,6 +18,7 @@ import utn.frc.backend.mediturnos.catalogo.dto.EstadoActivoRequestDTO;
 import utn.frc.backend.mediturnos.catalogo.dto.EstadoOperativoRequestDTO;
 import utn.frc.backend.mediturnos.catalogo.dto.HorarioProfesionalRequestDTO;
 import utn.frc.backend.mediturnos.catalogo.dto.HorarioProfesionalResponseDTO;
+import utn.frc.backend.mediturnos.catalogo.dto.PackOfertaRequestDTO;
 import utn.frc.backend.mediturnos.catalogo.dto.ProfesionalConsultoriosRequestDTO;
 import utn.frc.backend.mediturnos.catalogo.dto.ProfesionalEdicionRequestDTO;
 import utn.frc.backend.mediturnos.catalogo.dto.ProfesionalPerfilUpdateRequestDTO;
@@ -26,8 +27,10 @@ import utn.frc.backend.mediturnos.catalogo.dto.SedeRequestDTO;
 import utn.frc.backend.mediturnos.catalogo.dto.SedeResponseDTO;
 import utn.frc.backend.mediturnos.catalogo.service.*;
 import utn.frc.backend.mediturnos.common.dto.BloqueoAgendaRequestDTO;
+import utn.frc.backend.mediturnos.common.dto.PackOfertaDTO;
 import utn.frc.backend.mediturnos.common.enums.DiaSemana;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
@@ -72,6 +75,9 @@ class CatalogoControllersSecurityTest {
 
     @MockBean
     private CompatibilidadService compatibilidadService;
+
+    @MockBean
+    private PackOfertaService packOfertaService;
 
     @Test
     @DisplayName("CV-08: Petición sin token JWT a GET /api/catalogo/sedes retorna 401 Unauthorized")
@@ -375,5 +381,46 @@ class CatalogoControllersSecurityTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(consReq)))
                 .andExpect(status().isForbidden());
+
+        // Ofertas de Packs de Sesiones (/api/catalogo/packs)
+        PackOfertaRequestDTO packReq = PackOfertaRequestDTO.builder()
+                .servicioId(5L)
+                .nombre("Pack 4 Sesiones")
+                .cantidadSesiones(4)
+                .precioTotal(new BigDecimal("48000.00"))
+                .cantidadCuotasDefault(4)
+                .diasVigencia(90)
+                .build();
+        PackOfertaDTO packResp = PackOfertaDTO.builder()
+                .id(1L)
+                .profesionalId(1L)
+                .servicioId(5L)
+                .nombre("Pack 4 Sesiones")
+                .cantidadSesiones(4)
+                .precioTotal(new BigDecimal("48000.00"))
+                .cantidadCuotasDefault(4)
+                .activo(true)
+                .build();
+
+        when(packOfertaService.listar(null, null, null)).thenReturn(List.of(packResp));
+        when(packOfertaService.registrar(any())).thenReturn(packResp);
+
+        mockMvc.perform(get("/api/catalogo/packs")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROL_PACIENTE"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].nombre").value("Pack 4 Sesiones"));
+
+        mockMvc.perform(post("/api/catalogo/packs")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROL_PACIENTE")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(packReq)))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/catalogo/packs")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROL_PROFESIONAL")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(packReq)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(1L));
     }
 }

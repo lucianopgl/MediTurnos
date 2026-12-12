@@ -7,6 +7,7 @@ import {
   Clock,
   ClipboardList,
   UserCheck,
+  Wallet,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '@/auth/authStore';
@@ -22,6 +23,7 @@ import { LoginView } from '@/views/LoginView';
 import { AdminCatalogoView } from '@/views/admin/AdminCatalogoView';
 import { AdminNotificacionesView } from '@/views/admin/AdminNotificacionesView';
 import { AdminTurnosView } from '@/views/admin/AdminTurnosView';
+import { PacientePacksCuentaView } from '@/views/paciente/PacientePacksCuentaView';
 import { PacientePerfilView } from '@/views/paciente/PacientePerfilView';
 import { PacienteReservaView } from '@/views/paciente/PacienteReservaView';
 import { PacienteTurnosView } from '@/views/paciente/PacienteTurnosView';
@@ -40,6 +42,11 @@ const NAV_BY_ROLE: Record<UserRole, AppShellNavItem[]> = {
       icon: <CalendarCheck className="h-4 w-4" aria-hidden="true" />,
     },
     {
+      id: 'packs-saldos',
+      label: 'Packs y Saldos',
+      icon: <Wallet className="h-4 w-4" aria-hidden="true" />,
+    },
+    {
       id: 'perfil',
       label: 'Mi Perfil',
       icon: <UserCheck className="h-4 w-4" aria-hidden="true" />,
@@ -50,6 +57,11 @@ const NAV_BY_ROLE: Record<UserRole, AppShellNavItem[]> = {
       id: 'agenda',
       label: 'Turnos Agendados',
       icon: <ClipboardList className="h-4 w-4" aria-hidden="true" />,
+    },
+    {
+      id: 'clientes-packs',
+      label: 'Clientes y Packs',
+      icon: <Wallet className="h-4 w-4" aria-hidden="true" />,
     },
     {
       id: 'horarios',
@@ -95,13 +107,21 @@ const PAGE_TITLES: Record<string, { title: string; subtitle: string }> = {
     title: 'Mis Turnos y Pagos',
     subtitle: 'Consultá tu calendario de citas, aboná o reprogramá tus turnos',
   },
+  'packs-saldos': {
+    title: 'Mis Packs y Cuenta Corriente',
+    subtitle: 'Seguimiento por profesional de tus packs, cuotas, saldos pendientes y saldo a favor',
+  },
   perfil: {
     title: 'Mi Perfil',
     subtitle: 'Tus datos personales y de contacto para notificaciones',
   },
   agenda: {
     title: 'Mis Turnos Agendados',
-    subtitle: 'Consultá tus próximos turnos y registrá la asistencia de tus pacientes',
+    subtitle: 'Consultá tus próximos turnos, registrá la asistencia y cobrá en consulta',
+  },
+  'clientes-packs': {
+    title: 'Clientes, Packs y Cuenta Corriente',
+    subtitle: 'Administrá categorías de descuento, packs de sesiones, cuotas y saldos por cliente',
   },
   horarios: {
     title: 'Horarios de Atención',
@@ -201,18 +221,23 @@ export function App() {
         />
       )}
       {role === 'ROL_PACIENTE' && currentNav === 'mis-turnos' && <PacienteTurnosView />}
+      {role === 'ROL_PACIENTE' && currentNav === 'packs-saldos' && (
+        <PacientePacksCuentaView onGoToReservar={() => setActiveNavId('reservar')} />
+      )}
       {role === 'ROL_PACIENTE' && currentNav === 'perfil' && <PacientePerfilView />}
 
       {role === 'ROL_PROFESIONAL' && (
         <ProfesionalWorkspace
           section={
-            currentNav === 'horarios'
-              ? 'horarios'
-              : currentNav === 'bloqueos'
-                ? 'bloqueos'
-                : currentNav === 'perfil-profesional'
-                  ? 'perfil'
-                  : 'agenda'
+            currentNav === 'clientes-packs'
+              ? 'clientes-packs'
+              : currentNav === 'horarios'
+                ? 'horarios'
+                : currentNav === 'bloqueos'
+                  ? 'bloqueos'
+                  : currentNav === 'perfil-profesional'
+                    ? 'perfil'
+                    : 'agenda'
           }
         />
       )}

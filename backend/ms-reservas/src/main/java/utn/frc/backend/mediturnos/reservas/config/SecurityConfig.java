@@ -54,17 +54,37 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/reservas/pacientes").hasAnyAuthority("ROL_PACIENTE", "ROL_ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/reservas/pacientes/mi-perfil").hasAuthority("ROL_PACIENTE")
                         .requestMatchers(HttpMethod.PATCH, "/api/reservas/pacientes/mi-perfil").hasAuthority("ROL_PACIENTE")
+                        .requestMatchers(HttpMethod.GET, "/api/reservas/pacientes").hasAnyAuthority("ROL_ADMIN", "ROL_PROFESIONAL")
                         .requestMatchers(HttpMethod.GET, "/api/reservas/pacientes/*").hasAnyAuthority("ROL_ADMIN", "ROL_PROFESIONAL")
+                        .requestMatchers(HttpMethod.PUT, "/api/reservas/pacientes/*/categoria-profesional").hasAnyAuthority("ROL_ADMIN", "ROL_PROFESIONAL")
+                        .requestMatchers(HttpMethod.GET, "/api/reservas/pacientes/*/tarifa").authenticated()
 
                         // Turnos
                         .requestMatchers(HttpMethod.POST, "/api/reservas/turnos").hasAuthority("ROL_PACIENTE")
                         .requestMatchers(HttpMethod.GET, "/api/reservas/turnos/*").hasAnyAuthority("ROL_PACIENTE", "ROL_PROFESIONAL", "ROL_ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/reservas/turnos").hasAnyAuthority("ROL_PACIENTE", "ROL_PROFESIONAL", "ROL_ADMIN")
-                        .requestMatchers(HttpMethod.POST, "/api/reservas/turnos/*/pagos").hasAnyAuthority("ROL_PACIENTE", "ROL_ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/reservas/turnos/*/pagos").hasAnyAuthority("ROL_PACIENTE", "ROL_PROFESIONAL", "ROL_ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/reservas/turnos/*/pagos").hasAnyAuthority("ROL_PACIENTE", "ROL_PROFESIONAL", "ROL_ADMIN")
                         .requestMatchers(HttpMethod.PATCH, "/api/reservas/turnos/*/cancelacion").hasAuthority("ROL_PACIENTE")
                         .requestMatchers(HttpMethod.POST, "/api/reservas/turnos/cancelacion-bloque-profesional").hasAnyAuthority("ROL_PROFESIONAL", "ROL_ADMIN")
                         .requestMatchers(HttpMethod.PUT, "/api/reservas/turnos/*/reprogramacion").hasAuthority("ROL_PACIENTE")
                         .requestMatchers(HttpMethod.PATCH, "/api/reservas/turnos/*/cierre-atencion").hasAnyAuthority("ROL_PROFESIONAL", "ROL_ADMIN")
+
+                        // Categorías de Clientes, Packs y Cuenta Corriente
+                        .requestMatchers(HttpMethod.GET, "/api/reservas/categorias-cliente").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/reservas/categorias-cliente").hasAnyAuthority("ROL_PROFESIONAL", "ROL_ADMIN")
+                        .requestMatchers(HttpMethod.PUT, "/api/reservas/categorias-cliente/*").hasAnyAuthority("ROL_PROFESIONAL", "ROL_ADMIN")
+                        .requestMatchers(HttpMethod.DELETE, "/api/reservas/categorias-cliente/*").hasAnyAuthority("ROL_PROFESIONAL", "ROL_ADMIN")
+
+                        .requestMatchers(HttpMethod.GET, "/api/reservas/packs-paciente").hasAnyAuthority("ROL_PACIENTE", "ROL_PROFESIONAL", "ROL_ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/reservas/packs-paciente/*").hasAnyAuthority("ROL_PACIENTE", "ROL_PROFESIONAL", "ROL_ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/reservas/packs-paciente").hasAnyAuthority("ROL_PACIENTE", "ROL_PROFESIONAL", "ROL_ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/reservas/packs-paciente/*/pagos").hasAnyAuthority("ROL_PACIENTE", "ROL_PROFESIONAL", "ROL_ADMIN")
+                        .requestMatchers(HttpMethod.PATCH, "/api/reservas/packs-paciente/*/sesiones-devolucion").hasAnyAuthority("ROL_PROFESIONAL", "ROL_ADMIN")
+
+                        .requestMatchers(HttpMethod.GET, "/api/reservas/cuentas-corrientes/mi-cuenta").hasAuthority("ROL_PACIENTE")
+                        .requestMatchers(HttpMethod.GET, "/api/reservas/cuentas-corrientes").hasAnyAuthority("ROL_PROFESIONAL", "ROL_ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/reservas/resumen-financiero").hasAnyAuthority("ROL_PROFESIONAL", "ROL_ADMIN")
 
                         // Notificaciones (Auditoría)
                         .requestMatchers(HttpMethod.GET, "/api/reservas/notificaciones").hasAuthority("ROL_ADMIN")

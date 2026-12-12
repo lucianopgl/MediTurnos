@@ -10,9 +10,14 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import utn.frc.backend.mediturnos.common.dto.CompatibilidadRecursoDTO;
 import utn.frc.backend.mediturnos.common.dto.ErrorResponseDTO;
+import utn.frc.backend.mediturnos.common.dto.PackOfertaDTO;
 import utn.frc.backend.mediturnos.common.enums.DiaSemana;
+import utn.frc.backend.mediturnos.common.enums.EstadoCuotaPack;
+import utn.frc.backend.mediturnos.common.enums.EstadoFinancieroPack;
+import utn.frc.backend.mediturnos.common.enums.EstadoPackPaciente;
 import utn.frc.backend.mediturnos.common.enums.EstadoTurno;
 import utn.frc.backend.mediturnos.common.enums.ModalidadAtencion;
+import utn.frc.backend.mediturnos.common.enums.TipoPago;
 import utn.frc.backend.mediturnos.common.exception.CoherenciaSedeException;
 import utn.frc.backend.mediturnos.common.exception.ColisionHorariaException;
 import utn.frc.backend.mediturnos.common.exception.EstadoTurnoInvalidoException;
@@ -100,6 +105,40 @@ class CommonLibContractsAndExceptionsTest {
         assertEquals(ModalidadAtencion.DOMICILIO, domicilioDto.getModalidad());
         assertNull(domicilioDto.getSedeId());
         assertNull(domicilioDto.getConsultorioFijoId());
+    }
+
+    @Test
+    @DisplayName("PackOfertaDTO y enums de packs/cuotas mantienen el contrato esperado entre microservicios")
+    void shouldBuildPackOfertaDTOAndValidatePackEnums() {
+        PackOfertaDTO pack = PackOfertaDTO.builder()
+                .id(1L)
+                .profesionalId(1L)
+                .profesionalNombreCompleto("Carlos González")
+                .servicioId(5L)
+                .servicioNombre("Consulta Cardiológica Clínica")
+                .precioListaUnitario(new BigDecimal("14000.00"))
+                .nombre("Pack 4 Controles Cardiológicos")
+                .descripcion("Seguimiento clínico mensual")
+                .cantidadSesiones(4)
+                .precioTotal(new BigDecimal("48000.00"))
+                .cantidadCuotasDefault(4)
+                .diasVigencia(90)
+                .activo(true)
+                .build();
+
+        assertEquals(1L, pack.getId());
+        assertEquals(4, pack.getCantidadSesiones());
+        assertEquals(new BigDecimal("48000.00"), pack.getPrecioTotal());
+        assertEquals(4, pack.getCantidadCuotasDefault());
+        assertEquals(90, pack.getDiasVigencia());
+        assertTrue(pack.getActivo());
+
+        assertEquals(4, EstadoPackPaciente.values().length);
+        assertEquals(3, EstadoCuotaPack.values().length);
+        assertEquals(3, EstadoFinancieroPack.values().length);
+        assertEquals(2, TipoPago.values().length);
+        assertEquals(EstadoFinancieroPack.ADELANTADO, EstadoFinancieroPack.valueOf("ADELANTADO"));
+        assertEquals(TipoPago.PACK_CUOTA, TipoPago.valueOf("PACK_CUOTA"));
     }
 
     @Test

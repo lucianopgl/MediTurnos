@@ -1,5 +1,7 @@
 package utn.frc.backend.mediturnos.reservas.repository;
 
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
@@ -11,6 +13,19 @@ import java.time.LocalTime;
 import java.util.List;
 
 public interface TurnoRepository extends JpaRepository<Turno, Long>, JpaSpecificationExecutor<Turno> {
+
+    @Override
+    @EntityGraph(attributePaths = {"paciente", "packPaciente"})
+    List<Turno> findAll(Specification<Turno> spec);
+
+    @EntityGraph(attributePaths = {"paciente", "packPaciente"})
+    List<Turno> findByProfesionalIdOrderByFechaDescHoraInicioDesc(Long profesionalId);
+
+    @EntityGraph(attributePaths = {"paciente", "packPaciente"})
+    List<Turno> findByPacienteIdOrderByFechaDescHoraInicioDesc(Long pacienteId);
+
+    @EntityGraph(attributePaths = {"paciente", "packPaciente"})
+    List<Turno> findByPackPacienteIdOrderByFechaAscHoraInicioAsc(Long packPacienteId);
 
     // 1. Colisión de Profesional (RN-03)
     @Query("""

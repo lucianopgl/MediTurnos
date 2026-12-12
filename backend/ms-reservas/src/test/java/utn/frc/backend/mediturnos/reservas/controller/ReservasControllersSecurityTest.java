@@ -17,8 +17,11 @@ import utn.frc.backend.mediturnos.reservas.dto.PacientePerfilUpdateRequestDTO;
 import utn.frc.backend.mediturnos.reservas.dto.PacienteResponseDTO;
 import utn.frc.backend.mediturnos.reservas.dto.RegistroPacienteRequestDTO;
 import utn.frc.backend.mediturnos.reservas.dto.TipoRecursoCatalogo;
+import utn.frc.backend.mediturnos.reservas.service.CategoriaClienteService;
+import utn.frc.backend.mediturnos.reservas.service.CuentaCorrienteService;
 import utn.frc.backend.mediturnos.reservas.service.NotificacionService;
 import utn.frc.backend.mediturnos.reservas.service.PacienteService;
+import utn.frc.backend.mediturnos.reservas.service.PackPacienteService;
 import utn.frc.backend.mediturnos.reservas.service.RecursoCatalogoOrquestadorService;
 import utn.frc.backend.mediturnos.reservas.service.TurnoService;
 
@@ -54,6 +57,15 @@ class ReservasControllersSecurityTest {
 
     @MockBean
     private RecursoCatalogoOrquestadorService recursoCatalogoOrquestadorService;
+
+    @MockBean
+    private CategoriaClienteService categoriaClienteService;
+
+    @MockBean
+    private PackPacienteService packPacienteService;
+
+    @MockBean
+    private CuentaCorrienteService cuentaCorrienteService;
 
     @Test
     @DisplayName("CV-08: Petición sin token JWT debe retornar 401 Unauthorized")
@@ -236,5 +248,30 @@ class ReservasControllersSecurityTest {
 
         mockMvc.perform(delete("/api/reservas/recursos/EQUIPAMIENTO/5"))
                 .andExpect(status().isNoContent());
+    }
+
+    @Test
+    @DisplayName("Feature Packs y Pagos: seguridad de endpoints de categorías, packs y cuenta corriente")
+    @WithMockUser(username = "paciente", authorities = {"ROL_PACIENTE"})
+    void testSeguridadPacksYResumenParaPaciente() throws Exception {
+        mockMvc.perform(post("/api/reservas/categorias-cliente")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"nombre\":\"VIP\",\"porcentajeDescuento\":25}"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/reservas/resumen-financiero"))
+                .andExpect(status().isForbidden());
+
+        when(cuentaCorrienteService.obtenerMiCuentaPaciente())
+                .thenReturn(utn.frc.backend.mediturnos.reservas.dto.MiCuentaPacienteDTO.builder()
+                        .pacienteId(1L)
+                        .pacienteNombreCompleto("Juan Pérez")
+                        .cuentasPorProfesional(List.of())
+                        .pagosRecientes(List.of())
+                        .build());
+
+        mockMvc.perform(get("/api/reservas/cuentas-corrientes/mi-cuenta"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.pacienteId").value(1L));
     }
 }
