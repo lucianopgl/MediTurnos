@@ -25,6 +25,7 @@ public class ProfesionalResponseDTO {
     private String nombre;
     private String apellido;
     private String email;
+    private String telefonoWhatsapp;
     private Boolean activo;
     private List<Long> serviciosHabilitadosIds;
 }

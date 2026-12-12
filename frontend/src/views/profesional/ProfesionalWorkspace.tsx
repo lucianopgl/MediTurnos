@@ -7,8 +7,9 @@ import type { ProfesionalResponseDTO } from '@/types/api';
 import { ProfesionalAgendaView } from './ProfesionalAgendaView';
 import { ProfesionalBloqueoView } from './ProfesionalBloqueoView';
 import { ProfesionalHorariosView } from './ProfesionalHorariosView';
+import { ProfesionalPerfilView } from './ProfesionalPerfilView';
 
-export type ProfesionalSection = 'agenda' | 'horarios' | 'bloqueos';
+export type ProfesionalSection = 'agenda' | 'horarios' | 'bloqueos' | 'perfil';
 
 export function ProfesionalWorkspace({ section }: { section: ProfesionalSection }) {
   const { session } = useAuth();
@@ -96,6 +97,14 @@ export function ProfesionalWorkspace({ section }: { section: ProfesionalSection 
       {section === 'agenda' && <ProfesionalAgendaView profesional={activeProf} />}
       {section === 'horarios' && <ProfesionalHorariosView profesional={activeProf} />}
       {section === 'bloqueos' && <ProfesionalBloqueoView profesional={activeProf} />}
+      {section === 'perfil' && (
+        <ProfesionalPerfilView
+          profesional={activeProf}
+          onUpdated={(updated) =>
+            setProfesionales((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
+          }
+        />
+      )}
     </div>
   );
 }

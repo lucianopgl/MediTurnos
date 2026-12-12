@@ -14,6 +14,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import utn.frc.backend.mediturnos.catalogo.config.CustomSecurityExceptionHandler;
 import utn.frc.backend.mediturnos.catalogo.config.SecurityConfig;
 import utn.frc.backend.mediturnos.catalogo.dto.EstadoOperativoRequestDTO;
+import utn.frc.backend.mediturnos.catalogo.dto.ProfesionalPerfilUpdateRequestDTO;
+import utn.frc.backend.mediturnos.catalogo.dto.ProfesionalResponseDTO;
 import utn.frc.backend.mediturnos.catalogo.dto.SedeRequestDTO;
 import utn.frc.backend.mediturnos.catalogo.dto.SedeResponseDTO;
 import utn.frc.backend.mediturnos.catalogo.service.*;
@@ -141,5 +143,45 @@ class CatalogoControllersSecurityTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].nombre").value("Sede Centro"));
+    }
+
+    @Test
+    @DisplayName("GET y PATCH /api/catalogo/profesionales/mi-perfil restringidos a ROL_PROFESIONAL")
+    void testMiPerfilProfesionalSeguridad() throws Exception {
+        ProfesionalResponseDTO dto = ProfesionalResponseDTO.builder()
+                .id(1L)
+                .nombre("Carlos")
+                .apellido("González")
+                .telefonoWhatsapp("+5493515550301")
+                .build();
+        when(profesionalService.obtenerMiPerfil()).thenReturn(dto);
+        when(profesionalService.actualizarMiPerfil(any())).thenReturn(dto);
+
+        // ROL_PACIENTE no puede acceder a /mi-perfil de profesional -> 403
+        mockMvc.perform(get("/api/catalogo/profesionales/mi-perfil")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROL_PACIENTE"))))
+                .andExpect(status().isForbidden());
+
+        // ROL_PROFESIONAL accede a GET y PATCH /mi-perfil -> 200 OK
+        mockMvc.perform(get("/api/catalogo/profesionales/mi-perfil")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROL_PROFESIONAL"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.telefonoWhatsapp").value("+5493515550301"));
+
+        ProfesionalPerfilUpdateRequestDTO updateReq = ProfesionalPerfilUpdateRequestDTO.builder()
+                .telefonoWhatsapp("+5493515559999")
+                .build();
+        mockMvc.perform(patch("/api/catalogo/profesionales/mi-perfil")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROL_PROFESIONAL")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(updateReq)))
+                .andExpect(status().isOk());
+
+        // Cualquier usuario autenticado puede consultar GET /api/catalogo/profesionales/{id}
+        when(profesionalService.obtenerPorId(1L)).thenReturn(dto);
+        mockMvc.perform(get("/api/catalogo/profesionales/1")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROL_PACIENTE"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(1L));
     }
 }

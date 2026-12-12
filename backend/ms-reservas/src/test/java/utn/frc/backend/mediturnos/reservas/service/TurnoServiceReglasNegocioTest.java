@@ -22,6 +22,7 @@ import utn.frc.backend.mediturnos.reservas.client.CatalogoClient;
 import utn.frc.backend.mediturnos.reservas.dto.CancelacionBloqueProfesionalRequestDTO;
 import utn.frc.backend.mediturnos.reservas.dto.CancelacionBloqueProfesionalResponseDTO;
 import utn.frc.backend.mediturnos.reservas.dto.CierreAtencionRequestDTO;
+import utn.frc.backend.mediturnos.reservas.dto.ContactoProfesionalDTO;
 import utn.frc.backend.mediturnos.reservas.dto.PagoRequestDTO;
 import utn.frc.backend.mediturnos.reservas.dto.PagoResponseDTO;
 import utn.frc.backend.mediturnos.reservas.dto.ReprogramacionTurnoRequestDTO;
@@ -462,5 +463,87 @@ class TurnoServiceReglasNegocioTest {
 
         assertThrows(AccessDeniedException.class, () -> turnoService.obtenerPorId(1L));
         assertThrows(AccessDeniedException.class, () -> turnoService.cancelarTurnoPaciente(1L));
+    }
+
+    @Test
+    @DisplayName("HU-03: solicitarTurno propaga contacto del profesional a NotificacionService")
+    void testSolicitarTurnoNotificaAlProfesional() {
+        mockSecurityContext("user-sub-001", "ROL_PACIENTE");
+        when(pacienteService.obtenerEntidadAutenticada()).thenReturn(pacienteTest);
+
+        TurnoRequestDTO request = TurnoRequestDTO.builder()
+                .profesionalId(1L)
+                .servicioId(2L)
+                .fecha(LocalDate.of(2026, 11, 20))
+                .horaInicio(LocalTime.of(9, 0))
+                .build();
+
+        CompatibilidadRecursoDTO compatibilidad = CompatibilidadRecursoDTO.builder()
+                .profesionalId(1L)
+                .servicioId(2L)
+                .duracionMinutos(45)
+                .costo(new BigDecimal("32000.00"))
+                .sedeId(1L)
+                .consultorioFijoId(1L)
+                .equipamientosIds(List.of(1L, 2L))
+                .profesionalNombreCompleto("Carlos González")
+                .profesionalEmail("dr.gonzalez@mediturnos.com.ar")
+                .profesionalTelefonoWhatsapp("+5493515550301")
+                .build();
+
+        when(catalogoClient.obtenerCompatibilidad(any(), any(), any(), any())).thenReturn(compatibilidad);
+        when(turnoRepository.save(any(Turno.class))).thenAnswer(inv -> {
+            Turno t = inv.getArgument(0);
+            t.setId(99L);
+            return t;
+        });
+
+        turnoService.solicitarTurno(request);
+
+        verify(notificacionService).enviarNotificacionResiliente(
+                any(Turno.class),
+                eq(pacienteTest),
+                eq(TipoAlertaNotificacion.RESERVA),
+                anyString(),
+                eq("dr.gonzalez@mediturnos.com.ar"),
+                eq("Carlos González"),
+                eq("+5493515550301")
+        );
+    }
+
+    @Test
+    @DisplayName("HU-03 / RN-08: registrarPago confirma turno aunque falle consulta de contacto del profesional en catálogo")
+    void testRegistrarPagoDegradaSiFallaContactoCatalogo() {
+        mockSecurityContext("user-sub-001", "ROL_PACIENTE");
+
+        Turno turno = Turno.builder()
+                .id(1L)
+                .paciente(pacienteTest)
+                .profesionalId(1L)
+                .costoAcordado(new BigDecimal("15000.00"))
+                .estado(EstadoTurno.RESERVADO)
+                .pagado(false)
+                .fecha(LocalDate.of(2026, 11, 20))
+                .horaInicio(LocalTime.of(9, 0))
+                .horaFin(LocalTime.of(9, 30))
+                .build();
+
+        when(turnoRepository.findById(1L)).thenReturn(Optional.of(turno));
+        when(pagoRepository.existsByComprobanteReferencia("PAY-999")).thenReturn(false);
+        when(pagoRepository.save(any(Pago.class))).thenAnswer(i -> {
+            Pago p = i.getArgument(0);
+            p.setId(101L);
+            return p;
+        });
+        when(catalogoClient.obtenerContactoProfesional(1L)).thenThrow(new RuntimeException("Catalogo timeout"));
+
+        PagoResponseDTO response = turnoService.registrarPago(1L, PagoRequestDTO.builder()
+                .comprobanteReferencia("PAY-999")
+                .medioPago("TRANSFERENCIA")
+                .monto(new BigDecimal("15000.00"))
+                .build());
+
+        assertEquals(EstadoTurno.CONFIRMADO, response.getEstadoTurnoActual());
+        verify(notificacionService).enviarNotificacionResiliente(eq(turno), eq(pacienteTest), eq(TipoAlertaNotificacion.CONFIRMACION), anyString());
     }
 }

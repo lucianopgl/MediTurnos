@@ -266,4 +266,53 @@ class ApiGatewaySecurityAndRoutingTests {
 
         assertThat(lastReceivedCorrelationId.get()).isEqualTo(testCid);
     }
+
+    @Test
+    @DisplayName("HU-01: Endpoint público POST /api/reservas/pacientes/registro enruta sin token")
+    void givenAnonymous_whenPostRegistroPaciente_thenRoutesToReservas() {
+        webTestClient.post()
+                .uri("/api/reservas/pacientes/registro")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{\"username\":\"nuevo\"}")
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody()
+                .jsonPath("$.status").isEqualTo("ok");
+    }
+
+    @Test
+    @DisplayName("HU-03: /api/catalogo/profesionales/mi-perfil solo permite ROL_PROFESIONAL y /api/reservas/pacientes/mi-perfil solo ROL_PACIENTE")
+    void givenRoles_whenAccessingMiPerfil_thenEnforcesRoleMatrix() {
+        webTestClient
+                .mutateWith(mockJwt().authorities(new SimpleGrantedAuthority("ROL_PACIENTE")))
+                .get()
+                .uri("/api/catalogo/profesionales/mi-perfil")
+                .exchange()
+                .expectStatus().isForbidden();
+
+        webTestClient
+                .mutateWith(mockJwt().authorities(new SimpleGrantedAuthority("ROL_PROFESIONAL")))
+                .get()
+                .uri("/api/catalogo/profesionales/mi-perfil")
+                .exchange()
+                .expectStatus().isOk();
+
+        webTestClient
+                .mutateWith(mockJwt().authorities(new SimpleGrantedAuthority("ROL_PROFESIONAL")))
+                .patch()
+                .uri("/api/reservas/pacientes/mi-perfil")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{\"telefonoWhatsapp\":\"+5493515551234\"}")
+                .exchange()
+                .expectStatus().isForbidden();
+
+        webTestClient
+                .mutateWith(mockJwt().authorities(new SimpleGrantedAuthority("ROL_PACIENTE")))
+                .patch()
+                .uri("/api/reservas/pacientes/mi-perfil")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{\"telefonoWhatsapp\":\"+5493515551234\"}")
+                .exchange()
+                .expectStatus().isOk();
+    }
 }

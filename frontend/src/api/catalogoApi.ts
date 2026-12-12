@@ -12,6 +12,7 @@ import type {
   EstadoOperativoRequestDTO,
   HorarioProfesionalRequestDTO,
   HorarioProfesionalResponseDTO,
+  ProfesionalPerfilUpdateRequestDTO,
   ProfesionalRequestDTO,
   ProfesionalResponseDTO,
   ProfesionalServiciosRequestDTO,
@@ -100,6 +101,13 @@ export const catalogoApi = {
   crearProfesional: (payload: ProfesionalRequestDTO) =>
     apiRequest<ProfesionalResponseDTO>('/catalogo/profesionales', {
       method: 'POST',
+      body: payload,
+    }),
+  obtenerMiPerfilProfesional: () =>
+    apiRequest<ProfesionalResponseDTO>('/catalogo/profesionales/mi-perfil'),
+  actualizarMiPerfilProfesional: (payload: ProfesionalPerfilUpdateRequestDTO) =>
+    apiRequest<ProfesionalResponseDTO>('/catalogo/profesionales/mi-perfil', {
+      method: 'PATCH',
       body: payload,
     }),
   actualizarServiciosProfesional: (id: number, payload: ProfesionalServiciosRequestDTO) =>

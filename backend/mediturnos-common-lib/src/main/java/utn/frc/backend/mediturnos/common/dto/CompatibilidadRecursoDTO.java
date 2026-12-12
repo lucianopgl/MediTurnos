@@ -27,4 +27,7 @@ public class CompatibilidadRecursoDTO {
     private Long sedeId;
     private Long consultorioFijoId;
     private List<Long> equipamientosIds;
+    private String profesionalNombreCompleto;
+    private String profesionalEmail;
+    private String profesionalTelefonoWhatsapp;
 }

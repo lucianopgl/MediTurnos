@@ -19,6 +19,8 @@ import utn.frc.backend.mediturnos.common.exception.CoherenciaSedeException;
 import utn.frc.backend.mediturnos.common.exception.RecursoNoDisponibleException;
 import utn.frc.backend.mediturnos.common.exception.RecursoNoEncontradoException;
 import utn.frc.backend.mediturnos.common.exception.ReglaNegocioException;
+import utn.frc.backend.mediturnos.common.keycloak.KeycloakAdminClient;
+import utn.frc.backend.mediturnos.common.keycloak.KeycloakUserRegistrationDTO;
 
 import java.util.HashSet;
 import java.util.List;
@@ -35,17 +37,37 @@ public class ProfesionalService {
     private final ServicioService servicioService;
     private final HorarioProfesionalRepository horarioProfesionalRepository;
     private final BloqueoProfesionalRepository bloqueoProfesionalRepository;
+    private final KeycloakAdminClient keycloakAdminClient;
 
     @Transactional
     public ProfesionalResponseDTO registrarProfesional(ProfesionalRequestDTO request) {
-        if (profesionalRepository.existsByKeycloakSub(request.getKeycloakSub())) {
+        boolean tienePassword = request.getPassword() != null && !request.getPassword().isBlank();
+        boolean tieneKeycloakSub = request.getKeycloakSub() != null && !request.getKeycloakSub().isBlank();
+
+        if (!tienePassword && !tieneKeycloakSub) {
+            throw new ReglaNegocioException(
+                    "Debe indicar una contraseña inicial para crear la cuenta del profesional (o un keycloakSub existente)",
+                    HttpStatus.BAD_REQUEST,
+                    "FUNC-03"
+            );
+        }
+
+        String matriculaNorm = request.getMatricula().trim();
+        String emailNorm = request.getEmail().trim().toLowerCase();
+        String nombreNorm = request.getNombre().trim();
+        String apellidoNorm = request.getApellido().trim();
+        String telefonoNorm = (request.getTelefonoWhatsapp() != null && !request.getTelefonoWhatsapp().isBlank())
+                ? request.getTelefonoWhatsapp().trim()
+                : null;
+
+        if (!tienePassword && profesionalRepository.existsByKeycloakSub(request.getKeycloakSub().trim())) {
             throw new ReglaNegocioException("Ya existe un profesional asociado al keycloak_sub: " + request.getKeycloakSub());
         }
-        if (profesionalRepository.existsByMatriculaIgnoreCase(request.getMatricula())) {
-            throw new ReglaNegocioException("Ya existe un profesional con la matrícula: " + request.getMatricula());
+        if (profesionalRepository.existsByMatriculaIgnoreCase(matriculaNorm)) {
+            throw new ReglaNegocioException("Ya existe un profesional con la matrícula: " + matriculaNorm);
         }
-        if (profesionalRepository.existsByEmailIgnoreCase(request.getEmail())) {
-            throw new ReglaNegocioException("Ya existe un profesional con el email: " + request.getEmail());
+        if (profesionalRepository.existsByEmailIgnoreCase(emailNorm)) {
+            throw new ReglaNegocioException("Ya existe un profesional con el email: " + emailNorm);
         }
 
         Especialidad especialidad = especialidadService.buscarEntidadPorId(request.getEspecialidadId());
@@ -64,21 +86,48 @@ public class ProfesionalService {
             validarCoherenciaSedeYServicios(especialidad, consultorio, servicios);
         }
 
+        String keycloakSub;
+        boolean creadoEnKeycloak = false;
+        if (tienePassword) {
+            String username = (request.getUsername() != null && !request.getUsername().isBlank())
+                    ? request.getUsername().trim()
+                    : emailNorm;
+            keycloakSub = keycloakAdminClient.crearUsuarioConRol(KeycloakUserRegistrationDTO.builder()
+                    .username(username)
+                    .email(emailNorm)
+                    .firstName(nombreNorm)
+                    .lastName(apellidoNorm)
+                    .password(request.getPassword())
+                    .roleName("ROL_PROFESIONAL")
+                    .build());
+            creadoEnKeycloak = true;
+        } else {
+            keycloakSub = request.getKeycloakSub().trim();
+        }
+
         Profesional profesional = Profesional.builder()
-                .keycloakSub(request.getKeycloakSub().trim())
+                .keycloakSub(keycloakSub)
                 .especialidad(especialidad)
                 .consultorioFijo(consultorio)
-                .matricula(request.getMatricula().trim())
-                .nombre(request.getNombre().trim())
-                .apellido(request.getApellido().trim())
-                .email(request.getEmail().trim().toLowerCase())
+                .matricula(matriculaNorm)
+                .nombre(nombreNorm)
+                .apellido(apellidoNorm)
+                .email(emailNorm)
+                .telefonoWhatsapp(telefonoNorm)
                 .activo(request.getActivo() != null ? request.getActivo() : true)
                 .serviciosHabilitados(servicios)
                 .build();
 
-        Profesional guardado = profesionalRepository.save(profesional);
-        log.info("Profesional registrado con id={}: {} {}", guardado.getId(), guardado.getNombre(), guardado.getApellido());
-        return mapToDTO(guardado);
+        try {
+            Profesional guardado = profesionalRepository.saveAndFlush(profesional);
+            log.info("Profesional registrado con id={}: {} {}", guardado.getId(), guardado.getNombre(), guardado.getApellido());
+            return mapToDTO(guardado);
+        } catch (RuntimeException ex) {
+            if (creadoEnKeycloak) {
+                keycloakAdminClient.eliminarUsuario(keycloakSub);
+            }
+            throw ex;
+        }
     }
 
     @Transactional
@@ -101,6 +150,30 @@ public class ProfesionalService {
     public List<ProfesionalResponseDTO> listarProfesionales(Long especialidadId, Long servicioId, Boolean activo) {
         List<Profesional> profesionales = profesionalRepository.searchByFiltros(especialidadId, servicioId, activo);
         return profesionales.stream().map(this::mapToDTO).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public ProfesionalResponseDTO obtenerPorId(Long id) {
+        return mapToDTO(buscarEntidadPorId(id));
+    }
+
+    @Transactional(readOnly = true)
+    public ProfesionalResponseDTO obtenerMiPerfil() {
+        String keycloakSub = obtenerSubjectAutenticado();
+        Profesional profesional = profesionalRepository.findWithDetailsByKeycloakSub(keycloakSub)
+                .orElseThrow(() -> new RecursoNoEncontradoException("No se encontró el perfil del profesional autenticado"));
+        return mapToDTO(profesional);
+    }
+
+    @Transactional
+    public ProfesionalResponseDTO actualizarMiPerfil(ProfesionalPerfilUpdateRequestDTO request) {
+        String keycloakSub = obtenerSubjectAutenticado();
+        Profesional profesional = profesionalRepository.findWithDetailsByKeycloakSub(keycloakSub)
+                .orElseThrow(() -> new RecursoNoEncontradoException("No se encontró el perfil del profesional autenticado"));
+        profesional.setTelefonoWhatsapp(request.getTelefonoWhatsapp().trim());
+        Profesional guardado = profesionalRepository.save(profesional);
+        log.info("Perfil actualizado para profesional id={} (teléfono={})", guardado.getId(), guardado.getTelefonoWhatsapp());
+        return mapToDTO(guardado);
     }
 
     @Transactional(readOnly = true)
@@ -234,6 +307,14 @@ public class ProfesionalService {
         }
     }
 
+    private String obtenerSubjectAutenticado() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.getPrincipal() instanceof Jwt jwt) {
+            return jwt.getSubject();
+        }
+        throw new RecursoNoEncontradoException("No se encontró contexto de autenticación JWT válido");
+    }
+
     public ProfesionalResponseDTO mapToDTO(Profesional profesional) {
         return ProfesionalResponseDTO.builder()
                 .id(profesional.getId())
@@ -248,6 +329,7 @@ public class ProfesionalService {
                 .nombre(profesional.getNombre())
                 .apellido(profesional.getApellido())
                 .email(profesional.getEmail())
+                .telefonoWhatsapp(profesional.getTelefonoWhatsapp())
                 .activo(profesional.getActivo())
                 .serviciosHabilitadosIds(
                         profesional.getServiciosHabilitados().stream()

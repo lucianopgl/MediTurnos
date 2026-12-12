@@ -17,6 +17,7 @@ import utn.frc.backend.mediturnos.common.exception.CoherenciaSedeException;
 import utn.frc.backend.mediturnos.common.exception.RecursoNoDisponibleException;
 import utn.frc.backend.mediturnos.common.exception.RecursoNoEncontradoException;
 import utn.frc.backend.mediturnos.common.exception.ReglaNegocioException;
+import utn.frc.backend.mediturnos.reservas.dto.ContactoProfesionalDTO;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -64,6 +65,17 @@ public class CatalogoClient {
                 .retrieve()
                 .onStatus(HttpStatusCode::isError, (request, response) -> manejarErrorCatalogo(response))
                 .toBodilessEntity();
+    }
+
+    /**
+     * Obtiene los datos básicos de contacto (email y WhatsApp) de un profesional en catálogo.
+     */
+    public ContactoProfesionalDTO obtenerContactoProfesional(Long profesionalId) {
+        return catalogoRestClient.get()
+                .uri("/profesionales/{id}", profesionalId)
+                .retrieve()
+                .onStatus(HttpStatusCode::isError, (request, response) -> manejarErrorCatalogo(response))
+                .body(ContactoProfesionalDTO.class);
     }
 
     private void manejarErrorCatalogo(ClientHttpResponse response) throws IOException {

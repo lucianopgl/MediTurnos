@@ -70,6 +70,18 @@
           }
         }
       ]
+    },
+    {
+      "clientId": "mediturnos-admin-client",
+      "name": "MediTurnos Backend Admin Service Account",
+      "enabled": true,
+      "publicClient": false,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "mediturnos-admin-secret-2026",
+      "protocol": "openid-connect"
     }
   ],
   "users": [
@@ -167,6 +179,23 @@
       "realmRoles": [
         "ROL_PACIENTE"
       ]
+    },
+    {
+      "username": "service-account-mediturnos-admin-client",
+      "enabled": true,
+      "serviceAccountClientId": "mediturnos-admin-client",
+      "realmRoles": [
+        "ROL_PACIENTE",
+        "ROL_PROFESIONAL"
+      ],
+      "clientRoles": {
+        "realm-management": [
+          "manage-users",
+          "view-users",
+          "query-users",
+          "view-realm"
+        ]
+      }
     }
   ]
 }

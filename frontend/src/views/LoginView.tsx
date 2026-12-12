@@ -1,24 +1,54 @@
-import { Calendar, KeyRound, Lock, ShieldCheck, User } from 'lucide-react';
+import { Calendar, KeyRound, Lock, Mail, Phone, ShieldCheck, User, UserPlus } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
+import { formatApiError } from '@/api/httpClient';
+import { reservasApi } from '@/api/reservasApi';
 import { useAuth } from '@/auth/authStore';
-import { AlertBanner, Badge, Button, Card, Input } from '@/components/ui';
+import { AlertBanner, Badge, Button, Card, Input, NavPillGroup } from '@/components/ui';
+
+type AuthMode = 'login' | 'register';
 
 export function LoginView() {
   const { login, loginWithPkce, authError, clearAuthError } = useAuth();
+  const [mode, setMode] = useState<AuthMode>('login');
+
+  // Estado login
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [infoMsg, setInfoMsg] = useState<string | null>(null);
+
+  // Estado registro paciente
+  const [regNombre, setRegNombre] = useState('');
+  const [regApellido, setRegApellido] = useState('');
+  const [regDni, setRegDni] = useState('');
+  const [regTelefono, setRegTelefono] = useState('');
+  const [regEmail, setRegEmail] = useState('');
+  const [regUsername, setRegUsername] = useState('');
+  const [regPassword, setRegPassword] = useState('');
+  const [regConfirmPassword, setRegConfirmPassword] = useState('');
+  const [regValidationErrors, setRegValidationErrors] = useState<Record<string, string> | undefined>(
+    undefined,
+  );
 
   const displayError = localError ?? authError;
 
-  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
+  const handleModeChange = (nextMode: AuthMode) => {
+    setMode(nextMode);
+    setLocalError(null);
+    setInfoMsg(null);
+    setRegValidationErrors(undefined);
+    clearAuthError();
+  };
+
+  const handleLoginSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!username.trim() || !password) {
       setLocalError('Ingresá usuario y contraseña para continuar.');
       return;
     }
     setLocalError(null);
+    setInfoMsg(null);
     clearAuthError();
     setSubmitting(true);
     try {
@@ -27,6 +57,84 @@ export function LoginView() {
       setLocalError(
         err instanceof Error ? err.message : 'No pudimos iniciar sesión. Intentá nuevamente.',
       );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleRegisterSubmit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setLocalError(null);
+    setInfoMsg(null);
+    setRegValidationErrors(undefined);
+    clearAuthError();
+
+    const cleanUsername = regUsername.trim();
+    const cleanEmail = regEmail.trim();
+    const cleanDni = regDni.trim();
+    const cleanNombre = regNombre.trim();
+    const cleanApellido = regApellido.trim();
+    const cleanTelefono = regTelefono.trim();
+
+    if (
+      !cleanNombre ||
+      !cleanApellido ||
+      !cleanDni ||
+      !cleanTelefono ||
+      !cleanEmail ||
+      !cleanUsername ||
+      !regPassword
+    ) {
+      setLocalError('Completá todos los campos obligatorios para crear tu cuenta.');
+      return;
+    }
+
+    if (cleanUsername.length < 3) {
+      setRegValidationErrors({ username: 'El usuario debe tener al menos 3 caracteres.' });
+      setLocalError('Revisá el nombre de usuario ingresado.');
+      return;
+    }
+
+    if (regPassword.length < 8) {
+      setRegValidationErrors({ password: 'La contraseña debe tener al menos 8 caracteres.' });
+      setLocalError('La contraseña debe tener al menos 8 caracteres.');
+      return;
+    }
+
+    if (regPassword !== regConfirmPassword) {
+      setRegValidationErrors({ confirmPassword: 'Las contraseñas no coinciden.' });
+      setLocalError('Las contraseñas ingresadas no coinciden.');
+      return;
+    }
+
+    setSubmitting(true);
+    let cuentaCreada = false;
+    try {
+      await reservasApi.registrarCuentaPaciente({
+        username: cleanUsername,
+        password: regPassword,
+        dni: cleanDni,
+        nombre: cleanNombre,
+        apellido: cleanApellido,
+        email: cleanEmail,
+        telefonoWhatsapp: cleanTelefono,
+      });
+      cuentaCreada = true;
+
+      await login(cleanUsername, regPassword);
+    } catch (err) {
+      if (cuentaCreada) {
+        setUsername(cleanUsername);
+        setPassword('');
+        setMode('login');
+        setInfoMsg(
+          'Tu cuenta fue creada con éxito. Ingresá con tu usuario y contraseña para continuar.',
+        );
+      } else {
+        const formatted = formatApiError(err);
+        setLocalError(formatted.message);
+        setRegValidationErrors(formatted.validationErrors);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -81,19 +189,19 @@ export function LoginView() {
               <Card variant="soft" padding="sm">
                 <div className="text-title-sm text-ink">Pacientes</div>
                 <p className="text-caption mt-1 text-muted">
-                  Reservas simples, pagos y reprogramación de citas.
+                  Registro directo, reservas simples y avisos por WhatsApp.
                 </p>
               </Card>
               <Card variant="soft" padding="sm">
                 <div className="text-title-sm text-ink">Profesionales</div>
                 <p className="text-caption mt-1 text-muted">
-                  Agenda de turnos, horarios y registro de atención.
+                  Agenda de turnos, horarios y avisos de nuevas reservas.
                 </p>
               </Card>
               <Card variant="soft" padding="sm">
                 <div className="text-title-sm text-ink">Administración</div>
                 <p className="text-caption mt-1 text-muted">
-                  Sedes, consultorios, equipamiento y supervisión.
+                  Sedes, consultorios, equipamiento y alta de profesionales.
                 </p>
               </Card>
             </div>
@@ -102,19 +210,53 @@ export function LoginView() {
           <div className="lg:col-span-6 lg:pl-8">
             <Card variant="elevated" padding="none" className="p-5 sm:p-8">
               <div className="space-y-6">
-                <div>
-                  <h2 className="text-display-sm text-ink">Iniciar sesión</h2>
-                  <p className="text-body-sm mt-1 text-muted">
-                    Ingresá con tus credenciales para acceder a tu portal.
-                  </p>
+                <div className="space-y-4">
+                  <NavPillGroup<AuthMode>
+                    ariaLabel="Acceso o registro de cuenta"
+                    value={mode}
+                    onChange={handleModeChange}
+                    items={[
+                      {
+                        id: 'login',
+                        label: 'Iniciar sesión',
+                        icon: <User className="h-4 w-4" />,
+                      },
+                      {
+                        id: 'register',
+                        label: 'Crear cuenta',
+                        icon: <UserPlus className="h-4 w-4" />,
+                      },
+                    ]}
+                  />
+                  <div>
+                    <h2 className="text-display-sm text-ink">
+                      {mode === 'login' ? 'Iniciar sesión' : 'Registro de paciente'}
+                    </h2>
+                    <p className="text-body-sm mt-1 text-muted">
+                      {mode === 'login'
+                        ? 'Ingresá con tu usuario o email para acceder a tu portal.'
+                        : 'Creá tu cuenta para solicitar turnos y recibir notificaciones por WhatsApp y correo.'}
+                    </p>
+                  </div>
                 </div>
+
+                {infoMsg && (
+                  <AlertBanner variant="success" title="Cuenta creada" onDismiss={() => setInfoMsg(null)}>
+                    {infoMsg}
+                  </AlertBanner>
+                )}
 
                 {displayError && (
                   <AlertBanner
                     variant="error"
-                    title="No pudimos iniciar sesión"
+                    title={
+                      mode === 'login'
+                        ? 'No pudimos iniciar sesión'
+                        : 'No pudimos completar el registro'
+                    }
                     onDismiss={() => {
                       setLocalError(null);
+                      setRegValidationErrors(undefined);
                       clearAuthError();
                     }}
                   >
@@ -122,46 +264,142 @@ export function LoginView() {
                   </AlertBanner>
                 )}
 
-                <form className="space-y-4" onSubmit={(e) => void handleSubmit(e)}>
-                  <Input
-                    label="Usuario"
-                    placeholder="Tu nombre de usuario"
-                    autoComplete="username"
-                    required
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                    leftIcon={<User className="h-4 w-4" aria-hidden="true" />}
-                  />
-                  <Input
-                    label="Contraseña"
-                    type="password"
-                    placeholder="Ingresá tu contraseña"
-                    autoComplete="current-password"
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    leftIcon={<Lock className="h-4 w-4" aria-hidden="true" />}
-                  />
+                {mode === 'login' ? (
+                  <>
+                    <form className="space-y-4" onSubmit={(e) => void handleLoginSubmit(e)}>
+                      <Input
+                        label="Usuario o email"
+                        placeholder="Tu usuario o email"
+                        autoComplete="username"
+                        required
+                        value={username}
+                        onChange={(e) => setUsername(e.target.value)}
+                        leftIcon={<User className="h-4 w-4" aria-hidden="true" />}
+                      />
+                      <Input
+                        label="Contraseña"
+                        type="password"
+                        placeholder="Ingresá tu contraseña"
+                        autoComplete="current-password"
+                        required
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        leftIcon={<Lock className="h-4 w-4" aria-hidden="true" />}
+                      />
 
-                  <Button type="submit" variant="primary" fullWidth loading={submitting}>
-                    Ingresar
-                  </Button>
-                </form>
+                      <Button type="submit" variant="primary" fullWidth loading={submitting}>
+                        Ingresar
+                      </Button>
+                    </form>
 
-                <div className="relative flex items-center py-1">
-                  <div className="flex-grow border-t border-hairline" />
-                  <span className="text-caption mx-3 text-muted">o</span>
-                  <div className="flex-grow border-t border-hairline" />
-                </div>
+                    <div className="relative flex items-center py-1">
+                      <div className="flex-grow border-t border-hairline" />
+                      <span className="text-caption mx-3 text-muted">o</span>
+                      <div className="flex-grow border-t border-hairline" />
+                    </div>
 
-                <Button
-                  variant="secondary"
-                  fullWidth
-                  leftIcon={<KeyRound className="h-4 w-4" aria-hidden="true" />}
-                  onClick={() => void handlePkceLogin()}
-                >
-                  Continuar con acceso institucional
-                </Button>
+                    <Button
+                      variant="secondary"
+                      fullWidth
+                      leftIcon={<KeyRound className="h-4 w-4" aria-hidden="true" />}
+                      onClick={() => void handlePkceLogin()}
+                    >
+                      Continuar con acceso institucional
+                    </Button>
+                  </>
+                ) : (
+                  <form className="space-y-4" onSubmit={(e) => void handleRegisterSubmit(e)}>
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <Input
+                        label="Nombre"
+                        required
+                        placeholder="Juan"
+                        value={regNombre}
+                        onChange={(e) => setRegNombre(e.target.value)}
+                        error={regValidationErrors?.nombre}
+                      />
+                      <Input
+                        label="Apellido"
+                        required
+                        placeholder="Pérez"
+                        value={regApellido}
+                        onChange={(e) => setRegApellido(e.target.value)}
+                        error={regValidationErrors?.apellido}
+                      />
+                      <Input
+                        label="DNI"
+                        mono
+                        required
+                        placeholder="40111222"
+                        value={regDni}
+                        onChange={(e) => setRegDni(e.target.value)}
+                        error={regValidationErrors?.dni}
+                      />
+                      <Input
+                        label="Teléfono / WhatsApp"
+                        mono
+                        required
+                        placeholder="+5493515551234"
+                        value={regTelefono}
+                        onChange={(e) => setRegTelefono(e.target.value)}
+                        leftIcon={<Phone className="h-4 w-4" aria-hidden="true" />}
+                        error={regValidationErrors?.telefonoWhatsapp}
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                      <Input
+                        label="Email"
+                        type="email"
+                        required
+                        placeholder="juan@correo.com"
+                        value={regEmail}
+                        onChange={(e) => setRegEmail(e.target.value)}
+                        leftIcon={<Mail className="h-4 w-4" aria-hidden="true" />}
+                        error={regValidationErrors?.email}
+                      />
+                      <Input
+                        label="Usuario"
+                        required
+                        minLength={3}
+                        placeholder="juan.perez"
+                        autoComplete="username"
+                        value={regUsername}
+                        onChange={(e) => setRegUsername(e.target.value)}
+                        leftIcon={<User className="h-4 w-4" aria-hidden="true" />}
+                        error={regValidationErrors?.username}
+                      />
+                      <Input
+                        label="Contraseña"
+                        type="password"
+                        required
+                        minLength={8}
+                        placeholder="Mínimo 8 caracteres"
+                        autoComplete="new-password"
+                        value={regPassword}
+                        onChange={(e) => setRegPassword(e.target.value)}
+                        leftIcon={<Lock className="h-4 w-4" aria-hidden="true" />}
+                        error={regValidationErrors?.password}
+                      />
+                      <Input
+                        label="Confirmar contraseña"
+                        type="password"
+                        required
+                        minLength={8}
+                        placeholder="Repetí tu contraseña"
+                        autoComplete="new-password"
+                        value={regConfirmPassword}
+                        onChange={(e) => setRegConfirmPassword(e.target.value)}
+                        leftIcon={<Lock className="h-4 w-4" aria-hidden="true" />}
+                        error={regValidationErrors?.confirmPassword}
+                      />
+                    </div>
+
+                    <Button type="submit" variant="primary" fullWidth loading={submitting}>
+                      Crear cuenta e ingresar
+                    </Button>
+                  </form>
+                )}
               </div>
             </Card>
           </div>

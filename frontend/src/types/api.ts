@@ -121,13 +121,16 @@ export interface ServicioResponseDTO {
 }
 
 export interface ProfesionalRequestDTO {
-  keycloakSub: string;
+  keycloakSub?: string;
+  username?: string;
+  password?: string;
   especialidadId: number;
   consultorioFijoId: number;
   matricula: string;
   nombre: string;
   apellido: string;
   email: string;
+  telefonoWhatsapp?: string;
   activo?: boolean;
   serviciosIds?: number[];
 }
@@ -145,8 +148,13 @@ export interface ProfesionalResponseDTO {
   nombre: string;
   apellido: string;
   email: string;
+  telefonoWhatsapp?: string | null;
   activo: boolean;
   serviciosHabilitadosIds: number[];
+}
+
+export interface ProfesionalPerfilUpdateRequestDTO {
+  telefonoWhatsapp: string;
 }
 
 export interface ProfesionalServiciosRequestDTO {
@@ -198,6 +206,20 @@ export interface PacienteRequestDTO {
   nombre: string;
   apellido: string;
   email: string;
+  telefonoWhatsapp: string;
+}
+
+export interface RegistroPacienteRequestDTO {
+  username: string;
+  password: string;
+  dni: string;
+  nombre: string;
+  apellido: string;
+  email: string;
+  telefonoWhatsapp: string;
+}
+
+export interface PacientePerfilUpdateRequestDTO {
   telefonoWhatsapp: string;
 }
 

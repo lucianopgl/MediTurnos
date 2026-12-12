@@ -42,6 +42,9 @@ public class Profesional {
     @Column(nullable = false, unique = true, length = 150)
     private String email;
 
+    @Column(name = "telefono_whatsapp", length = 40)
+    private String telefonoWhatsapp;
+
     @Column(nullable = false)
     @Builder.Default
     private Boolean activo = true;

@@ -20,6 +20,8 @@ export function PacientePerfilView() {
   const [apellido, setApellido] = useState('');
   const [email, setEmail] = useState(session?.email ?? '');
   const [telefonoWhatsapp, setTelefonoWhatsapp] = useState('');
+  const [editTelefono, setEditTelefono] = useState('');
+  const [updatingTel, setUpdatingTel] = useState(false);
 
   const cargarPerfil = useCallback(async () => {
     setLoading(true);
@@ -27,6 +29,7 @@ export function PacientePerfilView() {
     try {
       const data = await reservasApi.obtenerMiPerfilPaciente();
       setPerfil(data);
+      setEditTelefono(data.telefonoWhatsapp ?? '');
       setNotRegistered(false);
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) {
@@ -58,12 +61,39 @@ export function PacientePerfilView() {
         telefonoWhatsapp: telefonoWhatsapp.trim(),
       });
       setPerfil(creado);
+      setEditTelefono(creado.telefonoWhatsapp ?? '');
       setNotRegistered(false);
       setSuccessMsg('Tu perfil fue guardado correctamente.');
     } catch (err) {
       setErrorBanner(formatApiError(err));
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleUpdateTelefono = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!editTelefono.trim()) {
+      setErrorBanner({
+        title: 'Revisá los datos ingresados',
+        message: 'Ingresá un número de teléfono o WhatsApp válido.',
+      });
+      return;
+    }
+    setUpdatingTel(true);
+    setErrorBanner(null);
+    setSuccessMsg(null);
+    try {
+      const updated = await reservasApi.actualizarMiPerfilPaciente({
+        telefonoWhatsapp: editTelefono.trim(),
+      });
+      setPerfil(updated);
+      setEditTelefono(updated.telefonoWhatsapp ?? '');
+      setSuccessMsg('Tu número de WhatsApp fue actualizado correctamente.');
+    } catch (err) {
+      setErrorBanner(formatApiError(err));
+    } finally {
+      setUpdatingTel(false);
     }
   };
 
@@ -192,6 +222,25 @@ export function PacientePerfilView() {
                 <div className="font-mono-tabular text-ink">{perfil.telefonoWhatsapp}</div>
               </div>
             </div>
+
+            <form
+              className="mt-6 flex flex-col gap-3 border-t border-hairline-soft pt-5 sm:flex-row sm:items-end"
+              onSubmit={(e) => void handleUpdateTelefono(e)}
+            >
+              <Input
+                label="Actualizar WhatsApp / Teléfono"
+                mono
+                required
+                placeholder="+5493515551234"
+                value={editTelefono}
+                onChange={(e) => setEditTelefono(e.target.value)}
+                containerClassName="flex-1"
+                error={errorBanner?.validationErrors?.telefonoWhatsapp}
+              />
+              <Button type="submit" variant="secondary" loading={updatingTel}>
+                Actualizar teléfono
+              </Button>
+            </form>
           </Card>
 
           <Card

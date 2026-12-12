@@ -83,13 +83,15 @@ export function AdminCatalogoView() {
   const [servEqIds, setServEqIds] = useState<number[]>([]);
 
   // Profesional form
-  const [profSub, setProfSub] = useState('');
+  const [profUsername, setProfUsername] = useState('');
+  const [profPassword, setProfPassword] = useState('');
   const [profEspId, setProfEspId] = useState('');
   const [profConsId, setProfConsId] = useState('');
   const [profMatricula, setProfMatricula] = useState('');
   const [profNombre, setProfNombre] = useState('');
   const [profApellido, setProfApellido] = useState('');
   const [profEmail, setProfEmail] = useState('');
+  const [profTelefono, setProfTelefono] = useState('');
   const [profServIds, setProfServIds] = useState<number[]>([]);
 
   // Modal editar servicios habilitados de un profesional
@@ -358,23 +360,29 @@ export function AdminCatalogoView() {
         setSuccessMsg('Servicio médico configurado correctamente.');
       } else if (tab === 'profesionales') {
         await catalogoApi.crearProfesional({
-          keycloakSub: profSub.trim(),
+          username: profUsername.trim() || undefined,
+          password: profPassword,
           especialidadId: Number(profEspId),
           consultorioFijoId: Number(profConsId),
           matricula: profMatricula.trim(),
           nombre: profNombre.trim(),
           apellido: profApellido.trim(),
           email: profEmail.trim(),
+          telefonoWhatsapp: profTelefono.trim() || undefined,
           activo: true,
           serviciosIds: profServIds,
         });
-        setProfSub('');
+        setProfUsername('');
+        setProfPassword('');
         setProfMatricula('');
         setProfNombre('');
         setProfApellido('');
         setProfEmail('');
+        setProfTelefono('');
         setProfServIds([]);
-        setSuccessMsg('Profesional registrado y vinculado a consultorio fijo.');
+        setSuccessMsg(
+          'Profesional registrado con cuenta de acceso habilitada y vinculado a su consultorio fijo.',
+        );
       }
 
       setCreateOpen(false);
@@ -532,6 +540,9 @@ export function AdminCatalogoView() {
             {p.nombre} {p.apellido}
           </div>
           <div className="text-caption text-muted">{p.email}</div>
+          {p.telefonoWhatsapp && (
+            <div className="font-mono-tabular text-caption text-muted">{p.telefonoWhatsapp}</div>
+          )}
         </div>
       ),
     },
@@ -926,12 +937,19 @@ export function AdminCatalogoView() {
             <>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Input
-                  label="ID de cuenta de acceso"
-                  mono
+                  label="Usuario de acceso"
+                  placeholder="Opcional (si se omite, usa el email)"
+                  value={profUsername}
+                  onChange={(e) => setProfUsername(e.target.value)}
+                />
+                <Input
+                  label="Contraseña inicial"
+                  type="password"
                   required
-                  placeholder="Identificador único del usuario"
-                  value={profSub}
-                  onChange={(e) => setProfSub(e.target.value)}
+                  minLength={8}
+                  placeholder="Mínimo 8 caracteres"
+                  value={profPassword}
+                  onChange={(e) => setProfPassword(e.target.value)}
                 />
                 <Input
                   label="Matrícula"
@@ -939,6 +957,13 @@ export function AdminCatalogoView() {
                   required
                   value={profMatricula}
                   onChange={(e) => setProfMatricula(e.target.value)}
+                />
+                <Input
+                  label="Teléfono / WhatsApp"
+                  mono
+                  placeholder="+5493515551234 (opcional)"
+                  value={profTelefono}
+                  onChange={(e) => setProfTelefono(e.target.value)}
                 />
                 <Input
                   label="Nombre"

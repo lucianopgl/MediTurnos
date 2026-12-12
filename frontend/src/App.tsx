@@ -61,6 +61,11 @@ const NAV_BY_ROLE: Record<UserRole, AppShellNavItem[]> = {
       label: 'Bloquear Agenda',
       icon: <CalendarOff className="h-4 w-4" aria-hidden="true" />,
     },
+    {
+      id: 'perfil-profesional',
+      label: 'Mi Perfil',
+      icon: <UserCheck className="h-4 w-4" aria-hidden="true" />,
+    },
   ],
   ROL_ADMIN: [
     {
@@ -105,6 +110,10 @@ const PAGE_TITLES: Record<string, { title: string; subtitle: string }> = {
   bloqueos: {
     title: 'Bloquear Agenda',
     subtitle: 'Registrá ausencias puntuales para avisar a los pacientes afectados',
+  },
+  'perfil-profesional': {
+    title: 'Mi Perfil Profesional',
+    subtitle: 'Tus datos clínicos y teléfono de WhatsApp para recibir notificaciones de turnos',
   },
   catalogo: {
     title: 'Catálogo Clínico',
@@ -201,7 +210,9 @@ export function App() {
               ? 'horarios'
               : currentNav === 'bloqueos'
                 ? 'bloqueos'
-                : 'agenda'
+                : currentNav === 'perfil-profesional'
+                  ? 'perfil'
+                  : 'agenda'
           }
         />
       )}

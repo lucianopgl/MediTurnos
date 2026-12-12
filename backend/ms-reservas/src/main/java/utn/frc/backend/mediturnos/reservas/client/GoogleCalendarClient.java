@@ -20,6 +20,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -91,8 +92,17 @@ public class GoogleCalendarClient {
      * Intenta PUT sobre el ID determinístico; si el evento no existe (404) lo crea con POST.
      */
     public void crearOActualizarEvento(Turno turno, Paciente paciente, String descripcion) {
+        crearOActualizarEvento(turno, paciente, null, null, descripcion);
+    }
+
+    /**
+     * Crea o reemplaza (upsert) el evento del turno e invita al paciente y opcionalmente al profesional.
+     */
+    public void crearOActualizarEvento(Turno turno, Paciente paciente,
+                                       String profesionalEmail, String profesionalNombre,
+                                       String descripcion) {
         String eventId = eventIdPara(turno);
-        Map<String, Object> evento = construirEvento(eventId, turno, paciente, descripcion);
+        Map<String, Object> evento = construirEvento(eventId, turno, paciente, profesionalEmail, profesionalNombre, descripcion);
         String bearer = "Bearer " + obtenerAccessToken();
 
         try {
@@ -145,10 +155,28 @@ public class GoogleCalendarClient {
         return eventIdPrefix.toLowerCase() + turno.getId();
     }
 
-    private Map<String, Object> construirEvento(String eventId, Turno turno, Paciente paciente, String descripcion) {
+    private Map<String, Object> construirEvento(String eventId, Turno turno, Paciente paciente,
+                                              String profesionalEmail, String profesionalNombre,
+                                              String descripcion) {
         ZoneId zone = ZoneId.of(timeZone);
         ZonedDateTime inicio = LocalDateTime.of(turno.getFecha(), turno.getHoraInicio()).atZone(zone);
         ZonedDateTime fin = LocalDateTime.of(turno.getFecha(), turno.getHoraFin()).atZone(zone);
+
+        List<Map<String, String>> attendees = new ArrayList<>();
+        attendees.add(Map.of(
+                "email", paciente.getEmail(),
+                "displayName", paciente.getNombre() + " " + paciente.getApellido()
+        ));
+        if (profesionalEmail != null && !profesionalEmail.isBlank()
+                && !profesionalEmail.trim().equalsIgnoreCase(paciente.getEmail())) {
+            String nombreProf = (profesionalNombre != null && !profesionalNombre.isBlank())
+                    ? profesionalNombre.trim()
+                    : "Profesional MediTurnos";
+            attendees.add(Map.of(
+                    "email", profesionalEmail.trim(),
+                    "displayName", nombreProf
+            ));
+        }
 
         Map<String, Object> evento = new LinkedHashMap<>();
         evento.put("id", eventId);
@@ -157,10 +185,7 @@ public class GoogleCalendarClient {
         evento.put("description", descripcion);
         evento.put("start", Map.of("dateTime", inicio.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME), "timeZone", timeZone));
         evento.put("end", Map.of("dateTime", fin.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME), "timeZone", timeZone));
-        evento.put("attendees", List.of(Map.of(
-                "email", paciente.getEmail(),
-                "displayName", paciente.getNombre() + " " + paciente.getApellido()
-        )));
+        evento.put("attendees", attendees);
         evento.put("reminders", Map.of(
                 "useDefault", false,
                 "overrides", List.of(

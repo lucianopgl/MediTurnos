@@ -8,8 +8,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import utn.frc.backend.mediturnos.common.exception.RecursoNoDisponibleException;
 import utn.frc.backend.mediturnos.common.exception.RecursoNoEncontradoException;
+import utn.frc.backend.mediturnos.common.keycloak.KeycloakAdminClient;
+import utn.frc.backend.mediturnos.common.keycloak.KeycloakUserRegistrationDTO;
+import utn.frc.backend.mediturnos.reservas.dto.PacientePerfilUpdateRequestDTO;
 import utn.frc.backend.mediturnos.reservas.dto.PacienteRequestDTO;
 import utn.frc.backend.mediturnos.reservas.dto.PacienteResponseDTO;
+import utn.frc.backend.mediturnos.reservas.dto.RegistroPacienteRequestDTO;
 import utn.frc.backend.mediturnos.reservas.entity.Paciente;
 import utn.frc.backend.mediturnos.reservas.repository.PacienteRepository;
 
@@ -18,6 +22,37 @@ import utn.frc.backend.mediturnos.reservas.repository.PacienteRepository;
 public class PacienteService {
 
     private final PacienteRepository pacienteRepository;
+    private final KeycloakAdminClient keycloakAdminClient;
+
+    @Transactional
+    public PacienteResponseDTO registrarCuentaPaciente(RegistroPacienteRequestDTO request) {
+        String usernameNorm = request.getUsername().trim();
+        String dniNorm = request.getDni().trim();
+        String emailNorm = request.getEmail().trim().toLowerCase();
+        String nombreNorm = request.getNombre().trim();
+        String apellidoNorm = request.getApellido().trim();
+        String telefonoNorm = request.getTelefonoWhatsapp().trim();
+
+        validarUnicidadDniYEmail(dniNorm, emailNorm);
+
+        String keycloakSub = keycloakAdminClient.crearUsuarioConRol(KeycloakUserRegistrationDTO.builder()
+                .username(usernameNorm)
+                .email(emailNorm)
+                .firstName(nombreNorm)
+                .lastName(apellidoNorm)
+                .password(request.getPassword())
+                .roleName("ROL_PACIENTE")
+                .build());
+
+        Paciente paciente = construirPaciente(keycloakSub, dniNorm, nombreNorm, apellidoNorm, emailNorm, telefonoNorm);
+        try {
+            Paciente guardado = pacienteRepository.saveAndFlush(paciente);
+            return mapToDTO(guardado);
+        } catch (RuntimeException ex) {
+            keycloakAdminClient.eliminarUsuario(keycloakSub);
+            throw ex;
+        }
+    }
 
     @Transactional
     public PacienteResponseDTO registrarPaciente(PacienteRequestDTO request) {
@@ -35,26 +70,50 @@ public class PacienteService {
         if (pacienteRepository.existsByKeycloakSub(keycloakSub)) {
             throw new RecursoNoDisponibleException("Ya existe un perfil de paciente registrado para este usuario de Keycloak");
         }
+        validarUnicidadDniYEmail(dniNorm, emailNorm);
+
+        Paciente paciente = construirPaciente(
+                keycloakSub,
+                dniNorm,
+                request.getNombre().trim(),
+                request.getApellido().trim(),
+                emailNorm,
+                request.getTelefonoWhatsapp().trim()
+        );
+
+        Paciente guardado = pacienteRepository.save(paciente);
+        return mapToDTO(guardado);
+    }
+
+    @Transactional
+    public PacienteResponseDTO actualizarMiPerfil(PacientePerfilUpdateRequestDTO request) {
+        Paciente paciente = obtenerEntidadAutenticada();
+        paciente.setTelefonoWhatsapp(request.getTelefonoWhatsapp().trim());
+        Paciente guardado = pacienteRepository.save(paciente);
+        return mapToDTO(guardado);
+    }
+
+    private void validarUnicidadDniYEmail(String dniNorm, String emailNorm) {
         if (pacienteRepository.existsByDni(dniNorm)) {
             throw new RecursoNoDisponibleException("El DNI ingresado ya se encuentra registrado en el sistema");
         }
         if (pacienteRepository.existsByEmail(emailNorm)) {
             throw new RecursoNoDisponibleException("El email ingresado ya se encuentra registrado en el sistema");
         }
+    }
 
-        Paciente paciente = Paciente.builder()
+    private Paciente construirPaciente(String keycloakSub, String dniNorm, String nombreNorm,
+                                       String apellidoNorm, String emailNorm, String telefonoNorm) {
+        return Paciente.builder()
                 .keycloakSub(keycloakSub)
                 .dni(dniNorm)
-                .nombre(request.getNombre().trim())
-                .apellido(request.getApellido().trim())
+                .nombre(nombreNorm)
+                .apellido(apellidoNorm)
                 .email(emailNorm)
-                .telefonoWhatsapp(request.getTelefonoWhatsapp().trim())
+                .telefonoWhatsapp(telefonoNorm)
                 .cantidadPenalizaciones(0)
                 .activo(true)
                 .build();
-
-        Paciente guardado = pacienteRepository.save(paciente);
-        return mapToDTO(guardado);
     }
 
     @Transactional(readOnly = true)

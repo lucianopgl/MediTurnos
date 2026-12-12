@@ -9,6 +9,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.client.RestClient;
 import utn.frc.backend.mediturnos.common.enums.CanalNotificacion;
 import utn.frc.backend.mediturnos.common.enums.EstadoEnvioNotificacion;
@@ -121,5 +122,31 @@ class NotificacionServiceGoogleCalendarTest {
         Notificacion n = auditoriaGoogle();
         assertEquals(EstadoEnvioNotificacion.ENVIADO, n.getEstadoEnvio());
         assertTrue(n.getDetalleMensaje().contains("[SIMULADO]"));
+    }
+
+    @Test
+    @DisplayName("HU-03: Notifica al profesional por Telegram y Google Calendar sin fallar por degradación controlada RN-08")
+    void notificaAlProfesionalEnReserva() {
+        ReflectionTestUtils.setField(service, "botToken", "dummy_token_desarrollo");
+
+        service.enviarNotificacionResiliente(
+                turno, paciente, TipoAlertaNotificacion.RESERVA, "Reserva creada",
+                "dr.gonzalez@mediturnos.com.ar", "Carlos González", "+5493515550301"
+        );
+
+        verify(googleCalendarClient).crearOActualizarEvento(
+                turno, paciente, "dr.gonzalez@mediturnos.com.ar", "Carlos González", "Reserva creada");
+
+        ArgumentCaptor<Notificacion> captor = ArgumentCaptor.forClass(Notificacion.class);
+        verify(notificacionRepository, times(3)).save(captor.capture());
+
+        Notificacion notifProfesional = captor.getAllValues().stream()
+                .filter(n -> "+5493515550301".equals(n.getDestinatario()))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("No se auditó la notificación al profesional"));
+
+        assertEquals(CanalNotificacion.TELEGRAM, notifProfesional.getCanal());
+        assertEquals(EstadoEnvioNotificacion.ENVIADO, notifProfesional.getEstadoEnvio());
+        assertTrue(notifProfesional.getDetalleMensaje().startsWith("[PROFESIONAL]"));
     }
 }

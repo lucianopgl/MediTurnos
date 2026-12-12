@@ -32,6 +32,22 @@ public class ProfesionalController {
         return ResponseEntity.ok(profesionalService.listarProfesionales(especialidadId, servicioId, activo));
     }
 
+    @GetMapping("/mi-perfil")
+    public ResponseEntity<ProfesionalResponseDTO> obtenerMiPerfil() {
+        return ResponseEntity.ok(profesionalService.obtenerMiPerfil());
+    }
+
+    @PatchMapping("/mi-perfil")
+    public ResponseEntity<ProfesionalResponseDTO> actualizarMiPerfil(
+            @Valid @RequestBody ProfesionalPerfilUpdateRequestDTO request) {
+        return ResponseEntity.ok(profesionalService.actualizarMiPerfil(request));
+    }
+
+    @GetMapping("/{id}")
+    public ResponseEntity<ProfesionalResponseDTO> obtenerPorId(@PathVariable Long id) {
+        return ResponseEntity.ok(profesionalService.obtenerPorId(id));
+    }
+
     @PutMapping("/{id}/servicios")
     public ResponseEntity<ProfesionalResponseDTO> actualizarServiciosHabilitados(
             @PathVariable Long id,

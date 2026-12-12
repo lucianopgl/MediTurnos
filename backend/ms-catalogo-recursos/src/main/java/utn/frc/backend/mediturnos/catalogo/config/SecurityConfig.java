@@ -73,7 +73,10 @@ public class SecurityConfig {
 
                         // Profesionales
                         .requestMatchers(HttpMethod.POST, "/api/catalogo/profesionales").hasAuthority("ROL_ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/catalogo/profesionales/mi-perfil").hasAuthority("ROL_PROFESIONAL")
+                        .requestMatchers(HttpMethod.PATCH, "/api/catalogo/profesionales/mi-perfil").hasAuthority("ROL_PROFESIONAL")
                         .requestMatchers(HttpMethod.GET, "/api/catalogo/profesionales").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/catalogo/profesionales/*").authenticated()
                         .requestMatchers(HttpMethod.PUT, "/api/catalogo/profesionales/*/servicios").hasAuthority("ROL_ADMIN")
 
                         // Horarios y Bloqueos de Profesionales

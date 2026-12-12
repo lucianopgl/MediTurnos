@@ -5,10 +5,12 @@ import type {
   CierreAtencionRequestDTO,
   EstadoEnvioNotificacion,
   NotificacionResponseDTO,
+  PacientePerfilUpdateRequestDTO,
   PacienteRequestDTO,
   PacienteResponseDTO,
   PagoRequestDTO,
   PagoResponseDTO,
+  RegistroPacienteRequestDTO,
   ReprogramacionTurnoRequestDTO,
   TurnoRequestDTO,
   TurnoResponseDTO,
@@ -16,7 +18,12 @@ import type {
 import { ApiError, apiRequest } from './httpClient';
 
 export const reservasApi = {
-  // Pacientes (FUNC-06)
+  // Pacientes (FUNC-06 / HU-01 / HU-03)
+  registrarCuentaPaciente: (payload: RegistroPacienteRequestDTO) =>
+    apiRequest<PacienteResponseDTO>('/reservas/pacientes/registro', {
+      method: 'POST',
+      body: payload,
+    }),
   registrarPaciente: (payload: PacienteRequestDTO) =>
     apiRequest<PacienteResponseDTO>('/reservas/pacientes', {
       method: 'POST',
@@ -24,6 +31,11 @@ export const reservasApi = {
     }),
   obtenerMiPerfilPaciente: () =>
     apiRequest<PacienteResponseDTO>('/reservas/pacientes/mi-perfil'),
+  actualizarMiPerfilPaciente: (payload: PacientePerfilUpdateRequestDTO) =>
+    apiRequest<PacienteResponseDTO>('/reservas/pacientes/mi-perfil', {
+      method: 'PATCH',
+      body: payload,
+    }),
   obtenerPacientePorId: (id: number) =>
     apiRequest<PacienteResponseDTO>(`/reservas/pacientes/${id}`),
 

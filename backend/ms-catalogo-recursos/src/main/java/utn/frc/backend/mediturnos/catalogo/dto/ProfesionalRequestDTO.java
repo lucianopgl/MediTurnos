@@ -3,6 +3,7 @@ package utn.frc.backend.mediturnos.catalogo.dto;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -16,8 +17,13 @@ import java.util.List;
 @AllArgsConstructor
 public class ProfesionalRequestDTO {
 
-    @NotBlank(message = "El keycloak_sub es obligatorio")
     private String keycloakSub;
+
+    @Size(max = 60, message = "El nombre de usuario no puede superar 60 caracteres")
+    private String username;
+
+    @Size(min = 8, max = 100, message = "La contraseña debe tener al menos 8 caracteres")
+    private String password;
 
     @NotNull(message = "El identificador de especialidad es obligatorio")
     private Long especialidadId;
@@ -37,6 +43,9 @@ public class ProfesionalRequestDTO {
     @NotBlank(message = "El email es obligatorio")
     @Email(message = "El email debe ser una dirección válida")
     private String email;
+
+    @Size(max = 40, message = "El teléfono no puede superar 40 caracteres")
+    private String telefonoWhatsapp;
 
     @Builder.Default
     private Boolean activo = true;

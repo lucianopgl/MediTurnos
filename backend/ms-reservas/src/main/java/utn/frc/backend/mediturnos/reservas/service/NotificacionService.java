@@ -44,11 +44,35 @@ public class NotificacionService {
 
     @Transactional
     public void enviarNotificacionResiliente(Turno turno, Paciente paciente, TipoAlertaNotificacion tipoAlerta, String mensaje) {
-        EstadoEnvioNotificacion estadoEnvio;
-        String detalleFinal = mensaje;
-        String destinatario = (paciente.getTelefonoWhatsapp() != null && !paciente.getTelefonoWhatsapp().isBlank())
+        enviarNotificacionResiliente(turno, paciente, tipoAlerta, mensaje, null, null, null);
+    }
+
+    @Transactional
+    public void enviarNotificacionResiliente(Turno turno, Paciente paciente, TipoAlertaNotificacion tipoAlerta, String mensaje,
+                                             String profesionalEmail, String profesionalNombre, String profesionalTelefono) {
+        String destinatarioPaciente = (paciente.getTelefonoWhatsapp() != null && !paciente.getTelefonoWhatsapp().isBlank())
                 ? paciente.getTelefonoWhatsapp()
                 : paciente.getEmail();
+
+        despacharTelegramResiliente(turno, paciente, destinatarioPaciente, tipoAlerta, mensaje, "");
+        sincronizarGoogleCalendarResiliente(turno, paciente, profesionalEmail, profesionalNombre, tipoAlerta, mensaje);
+
+        boolean correspondeNotificarProfesional = tipoAlerta == TipoAlertaNotificacion.RESERVA
+                || tipoAlerta == TipoAlertaNotificacion.CONFIRMACION
+                || tipoAlerta == TipoAlertaNotificacion.CANCELACION
+                || (tipoAlerta == TipoAlertaNotificacion.REPROGRAMACION
+                    && (turno == null || turno.getEstado() != EstadoTurno.PENDIENTE_REPROGRAMACION));
+
+        if (correspondeNotificarProfesional && profesionalTelefono != null && !profesionalTelefono.isBlank()) {
+            String msgProfesional = construirMensajeProfesional(turno, paciente, tipoAlerta, mensaje);
+            despacharTelegramResiliente(turno, paciente, profesionalTelefono.trim(), tipoAlerta, msgProfesional, "[PROFESIONAL] ");
+        }
+    }
+
+    private void despacharTelegramResiliente(Turno turno, Paciente paciente, String destinatario,
+                                             TipoAlertaNotificacion tipoAlerta, String mensaje, String detallePrefix) {
+        EstadoEnvioNotificacion estadoEnvio;
+        String detalleFinal;
 
         try {
             if ("dummy_token_desarrollo".equalsIgnoreCase(botToken)) {
@@ -57,34 +81,52 @@ public class NotificacionService {
                 if (destinatario != null && (destinatario.contains("error") || destinatario.contains("fallo"))) {
                     throw new RestClientException("Fallo simulado en conexión con API externa de mensajería (RN-08)");
                 }
-                log.info("[RN-08 SIMULADO] Notificación {} enviada con éxito a {}", tipoAlerta, destinatario);
+                log.info("[RN-08 SIMULADO] {}Notificación {} enviada con éxito a {}", detallePrefix, tipoAlerta, destinatario);
                 estadoEnvio = EstadoEnvioNotificacion.ENVIADO;
+                detalleFinal = detallePrefix + mensaje;
             } else {
                 // Modo Integración Real HTTP
                 ejecutarLlamadaExterna(destinatario, mensaje);
                 estadoEnvio = EstadoEnvioNotificacion.ENVIADO;
+                detalleFinal = detallePrefix + mensaje;
             }
         } catch (Exception ex) {
-            log.warn("[RN-08 DEGRADACIÓN CONTROLADA] Error al enviar notificación a {}: {}. El turno se confirma normalmente.",
-                    destinatario, ex.getMessage());
+            log.warn("[RN-08 DEGRADACIÓN CONTROLADA] {}Error al enviar notificación a {}: {}. El turno se confirma normalmente.",
+                    detallePrefix, destinatario, ex.getMessage());
             estadoEnvio = EstadoEnvioNotificacion.ERROR;
-            detalleFinal = "FALLO_ENVIO: " + ex.getMessage();
+            detalleFinal = detallePrefix + "FALLO_ENVIO: " + ex.getMessage();
         }
 
         registrarAuditoria(turno, paciente, CanalNotificacion.TELEGRAM, destinatario, tipoAlerta, estadoEnvio, detalleFinal);
+    }
 
-        sincronizarGoogleCalendarResiliente(turno, paciente, tipoAlerta, mensaje);
+    private String construirMensajeProfesional(Turno turno, Paciente paciente, TipoAlertaNotificacion tipoAlerta, String fallbackMensaje) {
+        if (turno == null || paciente == null) {
+            return fallbackMensaje;
+        }
+        String nombrePaciente = (paciente.getNombre() + " " + paciente.getApellido()).trim();
+        return switch (tipoAlerta) {
+            case RESERVA -> String.format("Nueva reserva de turno #%d: %s el %s a las %s hs.",
+                    turno.getId(), nombrePaciente, turno.getFecha(), turno.getHoraInicio());
+            case CONFIRMACION -> String.format("Turno #%d CONFIRMADO por pago: %s el %s a las %s hs.",
+                    turno.getId(), nombrePaciente, turno.getFecha(), turno.getHoraInicio());
+            case CANCELACION -> String.format("Turno #%d CANCELADO por el paciente %s (%s %s hs).",
+                    turno.getId(), nombrePaciente, turno.getFecha(), turno.getHoraInicio());
+            case REPROGRAMACION -> String.format("Turno #%d REPROGRAMADO por %s para el %s a las %s hs.",
+                    turno.getId(), nombrePaciente, turno.getFecha(), turno.getHoraInicio());
+        };
     }
 
     /**
-     * Refleja el turno en Google Calendar invitando al paciente por email (RN-08: nunca propaga errores).
-     * <ul>
-     *   <li>RESERVA / CONFIRMACION / REPROGRAMACION (turno activo): crea o actualiza el evento.</li>
-     *   <li>CANCELACION: cancela el evento.</li>
-     *   <li>REPROGRAMACION con turno PENDIENTE_REPROGRAMACION: no toca el calendario (aún no hay nuevo horario).</li>
-     * </ul>
+     * Refleja el turno en Google Calendar invitando al paciente (y al profesional si tiene email) (RN-08).
      */
     void sincronizarGoogleCalendarResiliente(Turno turno, Paciente paciente, TipoAlertaNotificacion tipoAlerta, String mensaje) {
+        sincronizarGoogleCalendarResiliente(turno, paciente, null, null, tipoAlerta, mensaje);
+    }
+
+    void sincronizarGoogleCalendarResiliente(Turno turno, Paciente paciente,
+                                             String profesionalEmail, String profesionalNombre,
+                                             TipoAlertaNotificacion tipoAlerta, String mensaje) {
         if (turno == null || turno.getId() == null || paciente == null) {
             return;
         }
@@ -107,12 +149,15 @@ public class NotificacionService {
                         esCancelacion ? "cancelación de evento" : "evento/invitación", turno.getId(), destinatario);
             } else if (esCancelacion) {
                 googleCalendarClient.cancelarEvento(turno);
+            } else if (profesionalEmail != null && !profesionalEmail.isBlank()) {
+                googleCalendarClient.crearOActualizarEvento(turno, paciente, profesionalEmail, profesionalNombre, mensaje);
             } else {
                 googleCalendarClient.crearOActualizarEvento(turno, paciente, mensaje);
             }
             estadoEnvio = EstadoEnvioNotificacion.ENVIADO;
             detalle = (esCancelacion ? "Evento cancelado: " : "Evento e invitación por email: ")
                     + googleCalendarClient.eventIdPara(turno)
+                    + (profesionalEmail != null && !profesionalEmail.isBlank() && !esCancelacion ? " (+ profesional)" : "")
                     + (googleCalendarClient.isEnabled() ? "" : " [SIMULADO]");
         } catch (Exception ex) {
             log.warn("[RN-08 DEGRADACIÓN CONTROLADA] Error al sincronizar Google Calendar para turno #{}: {}. El turno se confirma normalmente.",

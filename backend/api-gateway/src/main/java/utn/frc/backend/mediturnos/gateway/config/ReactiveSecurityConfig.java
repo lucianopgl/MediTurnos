@@ -44,6 +44,7 @@ public class ReactiveSecurityConfig {
                                 "/api/catalogo/v3/api-docs/**",
                                 "/api/reservas/v3/api-docs/**"
                         ).permitAll()
+                        .pathMatchers(HttpMethod.POST, "/api/reservas/pacientes/registro").permitAll()
 
                         // 2. Matriz Catálogo (/api/catalogo/** - Sección 6.1 README)
                         .pathMatchers(HttpMethod.POST, "/api/catalogo/sedes").hasAuthority("ROL_ADMIN")
@@ -59,7 +60,10 @@ public class ReactiveSecurityConfig {
                         .pathMatchers(HttpMethod.POST, "/api/catalogo/servicios").hasAuthority("ROL_ADMIN")
                         .pathMatchers(HttpMethod.GET, "/api/catalogo/servicios").authenticated()
                         .pathMatchers(HttpMethod.POST, "/api/catalogo/profesionales").hasAuthority("ROL_ADMIN")
+                        .pathMatchers(HttpMethod.GET, "/api/catalogo/profesionales/mi-perfil").hasAuthority("ROL_PROFESIONAL")
+                        .pathMatchers(HttpMethod.PATCH, "/api/catalogo/profesionales/mi-perfil").hasAuthority("ROL_PROFESIONAL")
                         .pathMatchers(HttpMethod.GET, "/api/catalogo/profesionales").authenticated()
+                        .pathMatchers(HttpMethod.GET, "/api/catalogo/profesionales/*").authenticated()
                         .pathMatchers(HttpMethod.PUT, "/api/catalogo/profesionales/*/servicios").hasAuthority("ROL_ADMIN")
                         .pathMatchers(HttpMethod.POST, "/api/catalogo/profesionales/*/horarios").hasAnyAuthority("ROL_ADMIN", "ROL_PROFESIONAL")
                         .pathMatchers(HttpMethod.GET, "/api/catalogo/profesionales/*/horarios").authenticated()
@@ -69,6 +73,7 @@ public class ReactiveSecurityConfig {
                         // 3. Matriz Reservas (/api/reservas/** - Sección 6.2 README)
                         .pathMatchers(HttpMethod.POST, "/api/reservas/pacientes").hasAnyAuthority("ROL_PACIENTE", "ROL_ADMIN")
                         .pathMatchers(HttpMethod.GET, "/api/reservas/pacientes/mi-perfil").hasAuthority("ROL_PACIENTE")
+                        .pathMatchers(HttpMethod.PATCH, "/api/reservas/pacientes/mi-perfil").hasAuthority("ROL_PACIENTE")
                         .pathMatchers(HttpMethod.GET, "/api/reservas/pacientes/*").hasAnyAuthority("ROL_ADMIN", "ROL_PROFESIONAL")
                         .pathMatchers(HttpMethod.POST, "/api/reservas/turnos").hasAuthority("ROL_PACIENTE")
                         .pathMatchers(HttpMethod.GET, "/api/reservas/turnos/*").hasAnyAuthority("ROL_PACIENTE", "ROL_PROFESIONAL", "ROL_ADMIN")

@@ -114,6 +114,7 @@ class CompatibilidadServiceTest {
                 .nombre("Carlos")
                 .apellido("González")
                 .email("dr.gonzalez@mediturnos.com.ar")
+                .telefonoWhatsapp("+5493515550301")
                 .activo(true)
                 .serviciosHabilitados(Set.of(ecocardiograma))
                 .build();
@@ -148,6 +149,9 @@ class CompatibilidadServiceTest {
         assertThat(resultado.getSedeId()).isEqualTo(1L);
         assertThat(resultado.getConsultorioFijoId()).isEqualTo(1L);
         assertThat(resultado.getEquipamientosIds()).containsExactly(1L, 2L);
+        assertThat(resultado.getProfesionalNombreCompleto()).isEqualTo("Carlos González");
+        assertThat(resultado.getProfesionalEmail()).isEqualTo("dr.gonzalez@mediturnos.com.ar");
+        assertThat(resultado.getProfesionalTelefonoWhatsapp()).isEqualTo("+5493515550301");
     }
 
     @Test

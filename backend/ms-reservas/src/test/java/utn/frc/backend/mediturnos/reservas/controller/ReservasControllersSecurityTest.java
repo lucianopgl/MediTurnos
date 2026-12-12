@@ -10,15 +10,21 @@ import org.springframework.http.MediaType;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
+import utn.frc.backend.mediturnos.reservas.dto.PacientePerfilUpdateRequestDTO;
+import utn.frc.backend.mediturnos.reservas.dto.PacienteResponseDTO;
+import utn.frc.backend.mediturnos.reservas.dto.RegistroPacienteRequestDTO;
 import utn.frc.backend.mediturnos.reservas.service.NotificacionService;
 import utn.frc.backend.mediturnos.reservas.service.PacienteService;
 import utn.frc.backend.mediturnos.reservas.service.TurnoService;
 
 import java.util.List;
 
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
@@ -86,5 +92,71 @@ class ReservasControllersSecurityTest {
     void testActuatorHealthPublico() throws Exception {
         mockMvc.perform(get("/actuator/health"))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("HU-01: POST /api/reservas/pacientes/registro es público (sin token) y retorna 201 Created")
+    void testRegistroPacientePublico() throws Exception {
+        when(pacienteService.registrarCuentaPaciente(any(RegistroPacienteRequestDTO.class)))
+                .thenReturn(PacienteResponseDTO.builder()
+                        .id(10L)
+                        .keycloakSub("kc-sub-10")
+                        .nombre("Lucía")
+                        .apellido("Fernández")
+                        .email("lucia@test.com")
+                        .telefonoWhatsapp("+5493515550999")
+                        .build());
+
+        mockMvc.perform(post("/api/reservas/pacientes/registro")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                        {
+                            "username": "lucia.f",
+                            "password": "ClaveSegura2026",
+                            "dni": "41222333",
+                            "nombre": "Lucía",
+                            "apellido": "Fernández",
+                            "email": "lucia@test.com",
+                            "telefonoWhatsapp": "+5493515550999"
+                        }
+                        """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(10L))
+                .andExpect(jsonPath("$.keycloakSub").value("kc-sub-10"));
+    }
+
+    @Test
+    @DisplayName("HU-03: PATCH /api/reservas/pacientes/mi-perfil restringido a ROL_PACIENTE")
+    @WithMockUser(username = "prof", authorities = {"ROL_PROFESIONAL"})
+    void testPatchMiPerfilPacienteConRolProfesionalRetorna403() throws Exception {
+        mockMvc.perform(patch("/api/reservas/pacientes/mi-perfil")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                        {
+                            "telefonoWhatsapp": "+5493515551111"
+                        }
+                        """))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("HU-03: PATCH /api/reservas/pacientes/mi-perfil con ROL_PACIENTE retorna 200 OK")
+    @WithMockUser(username = "paciente", authorities = {"ROL_PACIENTE"})
+    void testPatchMiPerfilPacienteConRolPacienteRetorna200() throws Exception {
+        when(pacienteService.actualizarMiPerfil(any(PacientePerfilUpdateRequestDTO.class)))
+                .thenReturn(PacienteResponseDTO.builder()
+                        .id(1L)
+                        .telefonoWhatsapp("+5493515551111")
+                        .build());
+
+        mockMvc.perform(patch("/api/reservas/pacientes/mi-perfil")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                        {
+                            "telefonoWhatsapp": "+5493515551111"
+                        }
+                        """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.telefonoWhatsapp").value("+5493515551111"));
     }
 }

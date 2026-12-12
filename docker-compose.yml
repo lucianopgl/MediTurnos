@@ -20,7 +20,8 @@ services:
       - "5432"
     volumes:
       - mediturnos-postgres-data:/var/lib/postgresql/data
-      - ./docker/postgres/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql:ro
+      - ./docker/postgres/01-keycloak-db.sql:/docker-entrypoint-initdb.d/01-keycloak-db.sql:ro
+      - ./docker/postgres/init-db.sql:/docker-entrypoint-initdb.d/02-init-db.sql:ro
     networks:
       - mediturnos-net
     healthcheck:
@@ -39,10 +40,17 @@ services:
       KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
       KC_HTTP_PORT: 8080
       KC_HEALTH_ENABLED: "true"
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/${KEYCLOAK_DB:-keycloak_db}
+      KC_DB_USERNAME: ${POSTGRES_USER:-mediturnos_user}
+      KC_DB_PASSWORD: ${POSTGRES_PASSWORD:-mediturnos_pass}
     ports:
       - "${KEYCLOAK_PORT:-8083}:8080"
     volumes:
       - ./docker/keycloak/realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
     networks:
       - mediturnos-net
     restart: unless-stopped
@@ -60,6 +68,10 @@ services:
       DB_PASSWORD: ${POSTGRES_PASSWORD:-mediturnos_pass}
       KEYCLOAK_ISSUER_URI: http://keycloak:8080/realms/MediTurnos
       KEYCLOAK_JWKS_URI: http://keycloak:8080/realms/MediTurnos/protocol/openid-connect/certs
+      KEYCLOAK_BASE_URL: http://keycloak:8080
+      KEYCLOAK_REALM: MediTurnos
+      KEYCLOAK_ADMIN_CLIENT_ID: ${KEYCLOAK_ADMIN_CLIENT_ID:-mediturnos-admin-client}
+      KEYCLOAK_ADMIN_CLIENT_SECRET: ${KEYCLOAK_ADMIN_CLIENT_SECRET:-mediturnos-admin-secret-2026}
     expose:
       - "8081"
     depends_on:
@@ -83,6 +95,10 @@ services:
       CATALOGO_BASE_URL: http://ms-catalogo-recursos:8081/api/catalogo
       KEYCLOAK_ISSUER_URI: http://keycloak:8080/realms/MediTurnos
       KEYCLOAK_JWKS_URI: http://keycloak:8080/realms/MediTurnos/protocol/openid-connect/certs
+      KEYCLOAK_BASE_URL: http://keycloak:8080
+      KEYCLOAK_REALM: MediTurnos
+      KEYCLOAK_ADMIN_CLIENT_ID: ${KEYCLOAK_ADMIN_CLIENT_ID:-mediturnos-admin-client}
+      KEYCLOAK_ADMIN_CLIENT_SECRET: ${KEYCLOAK_ADMIN_CLIENT_SECRET:-mediturnos-admin-secret-2026}
       NOTIFICACIONES_API_URL: ${NOTIFICACIONES_API_URL:-https://api.telegram.org}
       NOTIFICACIONES_BOT_TOKEN: ${NOTIFICACIONES_BOT_TOKEN:-dummy_token_desarrollo}
       GOOGLE_CALENDAR_ENABLED: ${GOOGLE_CALENDAR_ENABLED:-false}

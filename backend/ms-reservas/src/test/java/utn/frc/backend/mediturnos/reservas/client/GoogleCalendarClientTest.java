@@ -123,4 +123,23 @@ class GoogleCalendarClientTest {
 
         assertThrows(HttpServerErrorException.class, () -> client.crearOActualizarEvento(turno, paciente, "x"));
     }
+
+    @Test
+    @DisplayName("HU-03: incluye al profesional como segundo attendee cuando se provee su email")
+    void incluirProfesionalComoSegundoAttendee() {
+        server.expect(once(), requestTo(TOKEN_URL)).andRespond(withSuccess(TOKEN_JSON, MediaType.APPLICATION_JSON));
+        server.expect(once(), requestTo(EVENTS_URL + "/mediturnos42?sendUpdates=all"))
+                .andExpect(method(HttpMethod.PUT))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND));
+        server.expect(once(), requestTo(EVENTS_URL + "?sendUpdates=all"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(jsonPath("$.attendees[0].email").value("ana@example.com"))
+                .andExpect(jsonPath("$.attendees[1].email").value("dr.gonzalez@mediturnos.com.ar"))
+                .andExpect(jsonPath("$.attendees[1].displayName").value("Carlos González"))
+                .andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
+
+        client.crearOActualizarEvento(turno, paciente, "dr.gonzalez@mediturnos.com.ar", "Carlos González", "Reserva");
+
+        server.verify();
+    }
 }

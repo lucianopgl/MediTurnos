@@ -50,8 +50,10 @@ public class SecurityConfig {
                         ).permitAll()
 
                         // Pacientes
+                        .requestMatchers(HttpMethod.POST, "/api/reservas/pacientes/registro").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/reservas/pacientes").hasAnyAuthority("ROL_PACIENTE", "ROL_ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/reservas/pacientes/mi-perfil").hasAuthority("ROL_PACIENTE")
+                        .requestMatchers(HttpMethod.PATCH, "/api/reservas/pacientes/mi-perfil").hasAuthority("ROL_PACIENTE")
                         .requestMatchers(HttpMethod.GET, "/api/reservas/pacientes/*").hasAnyAuthority("ROL_ADMIN", "ROL_PROFESIONAL")
 
                         // Turnos

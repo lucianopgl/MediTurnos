@@ -99,7 +99,12 @@ public class TurnoService {
         // 4. Despacho de Notificación Externa con Resiliencia (RN-08)
         String mensaje = String.format("Reserva confirmada. Turno #%d para el %s a las %s hs. Monto a abonar: $%s.",
                 guardado.getId(), guardado.getFecha(), guardado.getHoraInicio(), guardado.getCostoAcordado());
-        notificacionService.enviarNotificacionResiliente(guardado, paciente, TipoAlertaNotificacion.RESERVA, mensaje);
+        notificarConContactoProfesional(
+                guardado, paciente, TipoAlertaNotificacion.RESERVA, mensaje,
+                compatibilidad.getProfesionalEmail(),
+                compatibilidad.getProfesionalNombreCompleto(),
+                compatibilidad.getProfesionalTelefonoWhatsapp()
+        );
 
         return mapToDTO(guardado);
     }
@@ -153,7 +158,13 @@ public class TurnoService {
         // Notificación de confirmación de pago (RN-08)
         String mensaje = String.format("Pago de $%s recibido con éxito. Su turno #%d para el %s ha sido CONFIRMADO.",
                 guardado.getMonto(), turno.getId(), turno.getFecha());
-        notificacionService.enviarNotificacionResiliente(turno, turno.getPaciente(), TipoAlertaNotificacion.CONFIRMACION, mensaje);
+        ContactoProfesionalDTO contacto = obtenerContactoProfesionalResiliente(turno.getProfesionalId());
+        notificarConContactoProfesional(
+                turno, turno.getPaciente(), TipoAlertaNotificacion.CONFIRMACION, mensaje,
+                contacto != null ? contacto.getEmail() : null,
+                contacto != null ? contacto.getNombreCompleto() : null,
+                contacto != null ? contacto.getTelefonoWhatsapp() : null
+        );
 
         return PagoResponseDTO.builder()
                 .id(guardado.getId())
@@ -205,7 +216,13 @@ public class TurnoService {
         // Notificación de cancelación (RN-08)
         String detallePenalidad = anticipado ? "sin penalidad" : "con penalización por realizarse con menos de 24 hs de anticipación";
         String mensaje = String.format("El turno #%d del %s ha sido cancelado (%s).", guardado.getId(), guardado.getFecha(), detallePenalidad);
-        notificacionService.enviarNotificacionResiliente(guardado, guardado.getPaciente(), TipoAlertaNotificacion.CANCELACION, mensaje);
+        ContactoProfesionalDTO contacto = obtenerContactoProfesionalResiliente(guardado.getProfesionalId());
+        notificarConContactoProfesional(
+                guardado, guardado.getPaciente(), TipoAlertaNotificacion.CANCELACION, mensaje,
+                contacto != null ? contacto.getEmail() : null,
+                contacto != null ? contacto.getNombreCompleto() : null,
+                contacto != null ? contacto.getTelefonoWhatsapp() : null
+        );
 
         return mapToDTO(guardado);
     }
@@ -328,7 +345,12 @@ public class TurnoService {
         // Notificación de reprogramación exitosa (RN-08)
         String mensaje = String.format("Su turno #%d fue reprogramado con éxito para el %s a las %s hs. Estado actual: %s.",
                 guardado.getId(), guardado.getFecha(), guardado.getHoraInicio(), guardado.getEstado());
-        notificacionService.enviarNotificacionResiliente(guardado, guardado.getPaciente(), TipoAlertaNotificacion.REPROGRAMACION, mensaje);
+        notificarConContactoProfesional(
+                guardado, guardado.getPaciente(), TipoAlertaNotificacion.REPROGRAMACION, mensaje,
+                compatibilidad.getProfesionalEmail(),
+                compatibilidad.getProfesionalNombreCompleto(),
+                compatibilidad.getProfesionalTelefonoWhatsapp()
+        );
 
         return mapToDTO(guardado);
     }
@@ -422,6 +444,35 @@ public class TurnoService {
         }
 
         return pacienteService.obtenerEntidadAutenticada();
+    }
+
+    private ContactoProfesionalDTO obtenerContactoProfesionalResiliente(Long profesionalId) {
+        if (profesionalId == null) {
+            return null;
+        }
+        try {
+            return catalogoClient.obtenerContactoProfesional(profesionalId);
+        } catch (Exception ex) {
+            log.warn("[RN-08] No se pudo obtener el contacto del profesional id={} desde catálogo: {}",
+                    profesionalId, ex.getMessage());
+            return null;
+        }
+    }
+
+    private void notificarConContactoProfesional(Turno turno, Paciente paciente, TipoAlertaNotificacion tipoAlerta, String mensaje,
+                                                 String profesionalEmail, String profesionalNombre, String profesionalTelefono) {
+        boolean sinContactoProfesional = (profesionalEmail == null || profesionalEmail.isBlank())
+                && (profesionalNombre == null || profesionalNombre.isBlank())
+                && (profesionalTelefono == null || profesionalTelefono.isBlank());
+
+        if (sinContactoProfesional) {
+            notificacionService.enviarNotificacionResiliente(turno, paciente, tipoAlerta, mensaje);
+        } else {
+            notificacionService.enviarNotificacionResiliente(
+                    turno, paciente, tipoAlerta, mensaje,
+                    profesionalEmail, profesionalNombre, profesionalTelefono
+            );
+        }
     }
 
     private TurnoResponseDTO mapToDTO(Turno t) {

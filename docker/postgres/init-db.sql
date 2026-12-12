@@ -51,6 +51,7 @@ CREATE TABLE IF NOT EXISTS schema_catalogo.profesionales (
     nombre VARCHAR(100) NOT NULL,
     apellido VARCHAR(100) NOT NULL,
     email VARCHAR(150) NOT NULL UNIQUE,
+    telefono_whatsapp VARCHAR(40),
     activo BOOLEAN NOT NULL DEFAULT TRUE
 );
 
@@ -252,9 +253,9 @@ ON CONFLICT (id) DO NOTHING;
 
 -- 7. Profesionales de la Salud (Sincronizados con UUIDs de Keycloak en realm-export.json)
 -- Dr. Carlos González (id=1) y Dra. Laura Martínez (id=2) COMPARTEN el Consultorio Fijo id=1 (Box 101)
-INSERT INTO schema_catalogo.profesionales (id, keycloak_sub, especialidad_id, consultorio_fijo_id, matricula, nombre, apellido, email, activo) VALUES
-    (1, '00000000-0000-0000-0000-000000000002', 1, 1, 'MP-34501', 'Carlos', 'González', 'dr.gonzalez@mediturnos.com.ar', TRUE),
-    (2, '00000000-0000-0000-0000-000000000003', 1, 1, 'MP-38920', 'Laura', 'Martínez', 'dra.martinez@mediturnos.com.ar', TRUE)
+INSERT INTO schema_catalogo.profesionales (id, keycloak_sub, especialidad_id, consultorio_fijo_id, matricula, nombre, apellido, email, telefono_whatsapp, activo) VALUES
+    (1, '00000000-0000-0000-0000-000000000002', 1, 1, 'MP-34501', 'Carlos', 'González', 'dr.gonzalez@mediturnos.com.ar', '+5493515550301', TRUE),
+    (2, '00000000-0000-0000-0000-000000000003', 1, 1, 'MP-38920', 'Laura', 'Martínez', 'dra.martinez@mediturnos.com.ar', '+5493515550302', TRUE)
 ON CONFLICT (id) DO NOTHING;
 
 -- 8. Servicios Habilitados por Profesional (N:N)

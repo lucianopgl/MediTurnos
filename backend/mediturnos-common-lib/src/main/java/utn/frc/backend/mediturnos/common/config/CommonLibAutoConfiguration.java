@@ -5,20 +5,24 @@ import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.Ordered;
 import utn.frc.backend.mediturnos.common.exception.GlobalExceptionHandler;
 import utn.frc.backend.mediturnos.common.filter.CorrelationIdFilter;
+import utn.frc.backend.mediturnos.common.keycloak.KeycloakAdminClient;
+import utn.frc.backend.mediturnos.common.keycloak.KeycloakAdminProperties;
 
 /**
  * Auto-configuración de Spring Boot 3 para mediturnos-common-lib.
- * Registra automáticamente el filtro X-Correlation-Id y el GlobalExceptionHandler
- * en ms-catalogo-recursos y ms-reservas al incluir el JAR como dependencia Maven.
+ * Registra automáticamente el filtro X-Correlation-Id, el GlobalExceptionHandler
+ * y el cliente KeycloakAdminClient en ms-catalogo-recursos y ms-reservas.
  */
 @AutoConfiguration
 @ConditionalOnClass({ Servlet.class, FilterRegistrationBean.class })
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
+@EnableConfigurationProperties(KeycloakAdminProperties.class)
 public class CommonLibAutoConfiguration {
 
     @Bean
@@ -36,5 +40,11 @@ public class CommonLibAutoConfiguration {
     @ConditionalOnMissingBean(GlobalExceptionHandler.class)
     public GlobalExceptionHandler globalExceptionHandler() {
         return new GlobalExceptionHandler();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(KeycloakAdminClient.class)
+    public KeycloakAdminClient keycloakAdminClient(KeycloakAdminProperties properties) {
+        return new KeycloakAdminClient(properties);
     }
 }

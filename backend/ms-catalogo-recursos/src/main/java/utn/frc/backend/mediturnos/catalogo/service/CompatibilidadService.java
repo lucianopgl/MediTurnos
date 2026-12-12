@@ -134,6 +134,9 @@ public class CompatibilidadService {
                 .sedeId(sede.getId())
                 .consultorioFijoId(consultorioFijo.getId())
                 .equipamientosIds(equipamientosIds)
+                .profesionalNombreCompleto(profesional.getNombre() + " " + profesional.getApellido())
+                .profesionalEmail(profesional.getEmail())
+                .profesionalTelefonoWhatsapp(profesional.getTelefonoWhatsapp())
                 .build();
     }
 }
