@@ -5,6 +5,7 @@ import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 import utn.frc.backend.mediturnos.common.enums.EstadoTurno;
+import utn.frc.backend.mediturnos.common.enums.ModalidadAtencion;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -36,11 +37,19 @@ public class Turno {
     @Column(name = "servicio_id", nullable = false)
     private Long servicioId;
 
-    @Column(name = "consultorio_id", nullable = false)
+    @Column(name = "consultorio_id")
     private Long consultorioId;
 
-    @Column(name = "sede_id", nullable = false)
+    @Column(name = "sede_id")
     private Long sedeId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    @Builder.Default
+    private ModalidadAtencion modalidad = ModalidadAtencion.PRESENCIAL;
+
+    @Column(name = "direccion_domicilio", length = 255)
+    private String direccionDomicilio;
 
     @Column(nullable = false)
     private LocalDate fecha;

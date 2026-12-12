@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, Mail, Phone, UserCheck } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Home, Mail, Phone, UserCheck } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { ApiError, formatApiError } from '@/api/httpClient';
 import { reservasApi } from '@/api/reservasApi';
@@ -20,7 +20,9 @@ export function PacientePerfilView() {
   const [apellido, setApellido] = useState('');
   const [email, setEmail] = useState(session?.email ?? '');
   const [telefonoWhatsapp, setTelefonoWhatsapp] = useState('');
+  const [direccion, setDireccion] = useState('');
   const [editTelefono, setEditTelefono] = useState('');
+  const [editDireccion, setEditDireccion] = useState('');
   const [updatingTel, setUpdatingTel] = useState(false);
 
   const cargarPerfil = useCallback(async () => {
@@ -30,6 +32,7 @@ export function PacientePerfilView() {
       const data = await reservasApi.obtenerMiPerfilPaciente();
       setPerfil(data);
       setEditTelefono(data.telefonoWhatsapp ?? '');
+      setEditDireccion(data.direccion ?? '');
       setNotRegistered(false);
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) {
@@ -59,9 +62,11 @@ export function PacientePerfilView() {
         apellido: apellido.trim(),
         email: email.trim(),
         telefonoWhatsapp: telefonoWhatsapp.trim(),
+        direccion: direccion.trim() || undefined,
       });
       setPerfil(creado);
       setEditTelefono(creado.telefonoWhatsapp ?? '');
+      setEditDireccion(creado.direccion ?? '');
       setNotRegistered(false);
       setSuccessMsg('Tu perfil fue guardado correctamente.');
     } catch (err) {
@@ -86,10 +91,12 @@ export function PacientePerfilView() {
     try {
       const updated = await reservasApi.actualizarMiPerfilPaciente({
         telefonoWhatsapp: editTelefono.trim(),
+        direccion: editDireccion.trim(),
       });
       setPerfil(updated);
       setEditTelefono(updated.telefonoWhatsapp ?? '');
-      setSuccessMsg('Tu número de WhatsApp fue actualizado correctamente.');
+      setEditDireccion(updated.direccion ?? '');
+      setSuccessMsg('Tus datos de contacto y domicilio fueron actualizados correctamente.');
     } catch (err) {
       setErrorBanner(formatApiError(err));
     } finally {
@@ -174,6 +181,13 @@ export function PacientePerfilView() {
               onChange={(e) => setEmail(e.target.value)}
               error={errorBanner?.validationErrors?.email}
             />
+            <Input
+              label="Dirección habitual (opcional)"
+              placeholder="Ej. Bv. San Juan 450, Piso 3, Córdoba (para turnos a domicilio)"
+              value={direccion}
+              onChange={(e) => setDireccion(e.target.value)}
+              error={errorBanner?.validationErrors?.direccion}
+            />
             <div className="flex justify-end">
               <Button type="submit" variant="primary" loading={submitting}>
                 Registrar perfil de paciente
@@ -221,10 +235,19 @@ export function PacientePerfilView() {
                 </div>
                 <div className="font-mono-tabular text-ink">{perfil.telefonoWhatsapp}</div>
               </div>
+              <div className="space-y-1 sm:col-span-2">
+                <div className="flex items-center gap-1.5 text-caption text-muted">
+                  <Home className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Dirección habitual (atención a domicilio)</span>
+                </div>
+                <div className="text-body-sm font-medium text-ink">
+                  {perfil.direccion || 'Sin dirección registrada'}
+                </div>
+              </div>
             </div>
 
             <form
-              className="mt-6 flex flex-col gap-3 border-t border-hairline-soft pt-5 sm:flex-row sm:items-end"
+              className="mt-6 grid grid-cols-1 gap-3 border-t border-hairline-soft pt-5 sm:grid-cols-12 sm:items-end"
               onSubmit={(e) => void handleUpdateTelefono(e)}
             >
               <Input
@@ -234,12 +257,22 @@ export function PacientePerfilView() {
                 placeholder="+5493515551234"
                 value={editTelefono}
                 onChange={(e) => setEditTelefono(e.target.value)}
-                containerClassName="flex-1"
+                containerClassName="sm:col-span-5"
                 error={errorBanner?.validationErrors?.telefonoWhatsapp}
               />
-              <Button type="submit" variant="secondary" loading={updatingTel}>
-                Actualizar teléfono
-              </Button>
+              <Input
+                label="Dirección habitual (para domicilio)"
+                placeholder="Bv. San Juan 450, Córdoba"
+                value={editDireccion}
+                onChange={(e) => setEditDireccion(e.target.value)}
+                containerClassName="sm:col-span-5"
+                error={errorBanner?.validationErrors?.direccion}
+              />
+              <div className="sm:col-span-2">
+                <Button type="submit" variant="secondary" fullWidth loading={updatingTel}>
+                  Guardar
+                </Button>
+              </div>
             </form>
           </Card>
 

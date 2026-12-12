@@ -13,6 +13,7 @@ import utn.frc.backend.mediturnos.catalogo.repository.*;
 import utn.frc.backend.mediturnos.catalogo.service.*;
 import utn.frc.backend.mediturnos.common.dto.BloqueoAgendaRequestDTO;
 import utn.frc.backend.mediturnos.common.enums.DiaSemana;
+import utn.frc.backend.mediturnos.common.enums.ModalidadAtencion;
 import utn.frc.backend.mediturnos.common.exception.CoherenciaSedeException;
 import utn.frc.backend.mediturnos.common.exception.RecursoNoDisponibleException;
 import utn.frc.backend.mediturnos.common.exception.ReglaNegocioException;
@@ -124,7 +125,7 @@ class CatalogoAbmcIntegrationTest {
         drGonzalez = profesionalService.registrarProfesional(ProfesionalRequestDTO.builder()
                 .keycloakSub("sub-dr-gonzalez")
                 .especialidadId(cardiologia.getId())
-                .consultorioFijoId(boxCentro.getId())
+                .consultoriosIds(List.of(boxCentro.getId()))
                 .matricula("MP-34501")
                 .nombre("Carlos")
                 .apellido("González")
@@ -202,7 +203,7 @@ class CatalogoAbmcIntegrationTest {
         ProfesionalResponseDTO profEditado = profesionalService.actualizarProfesional(drGonzalez.getId(),
                 ProfesionalEdicionRequestDTO.builder()
                         .especialidadId(cardiologia.getId())
-                        .consultorioFijoId(boxCentro.getId())
+                        .consultoriosIds(List.of(boxCentro.getId()))
                         .matricula("MP-34501")
                         .nombre("Carlos Alberto")
                         .apellido("González")
@@ -250,6 +251,8 @@ class CatalogoAbmcIntegrationTest {
                         .diaSemana(DiaSemana.LUNES)
                         .horaInicio(LocalTime.of(8, 0))
                         .horaFin(LocalTime.of(12, 0))
+                        .modalidad(ModalidadAtencion.PRESENCIAL)
+                        .consultorioId(boxCentro.getId())
                         .build());
 
         // Editar horario extendiéndolo (no debe colisionar consigo mismo)
@@ -258,6 +261,8 @@ class CatalogoAbmcIntegrationTest {
                         .diaSemana(DiaSemana.LUNES)
                         .horaInicio(LocalTime.of(8, 0))
                         .horaFin(LocalTime.of(14, 0))
+                        .modalidad(ModalidadAtencion.PRESENCIAL)
+                        .consultorioId(boxCentro.getId())
                         .build());
         assertThat(horarioEditado.getHoraFin()).isEqualTo(LocalTime.of(14, 0));
 
@@ -294,6 +299,8 @@ class CatalogoAbmcIntegrationTest {
                         .diaSemana(DiaSemana.MARTES)
                         .horaInicio(LocalTime.of(9, 0))
                         .horaFin(LocalTime.of(13, 0))
+                        .modalidad(ModalidadAtencion.PRESENCIAL)
+                        .consultorioId(boxCentro.getId())
                         .build());
         profesionalService.registrarBloqueo(drGonzalez.getId(),
                 BloqueoAgendaRequestDTO.builder()
@@ -390,5 +397,61 @@ class CatalogoAbmcIntegrationTest {
         especialidadService.actualizarEstado(cardiologia.getId(), true);
         ServicioResponseDTO reactivado = servicioService.actualizarEstado(ecocardiograma.getId(), true);
         assertThat(reactivado.getActivo()).isTrue();
+    }
+
+    @Test
+    @DisplayName("Multi-sede y Domicilio: profesional atiende en múltiples sedes y a domicilio y responde filtros de búsqueda")
+    void debeSoportarMultiSedeYDomicilioConFiltros() {
+        ConsultorioResponseDTO boxCerro = consultorioService.registrarConsultorio(ConsultorioRequestDTO.builder()
+                .sedeId(sedeCerro.getId())
+                .codigoNombre("Box 201")
+                .build());
+
+        // Agregar Box 201 (Sede Cerro) al Dr. González
+        ProfesionalResponseDTO conDosSedes = profesionalService.actualizarConsultoriosAsignados(
+                drGonzalez.getId(), List.of(boxCentro.getId(), boxCerro.getId()));
+        assertThat(conDosSedes.getConsultorios()).hasSize(2);
+
+        // Registrar horario en Sede Cerro y otro a Domicilio
+        HorarioProfesionalResponseDTO hCerro = profesionalService.registrarHorario(drGonzalez.getId(),
+                HorarioProfesionalRequestDTO.builder()
+                        .diaSemana(DiaSemana.JUEVES)
+                        .horaInicio(LocalTime.of(9, 0))
+                        .horaFin(LocalTime.of(13, 0))
+                        .modalidad(ModalidadAtencion.PRESENCIAL)
+                        .consultorioId(boxCerro.getId())
+                        .build());
+        assertThat(hCerro.getSedeId()).isEqualTo(sedeCerro.getId());
+
+        HorarioProfesionalResponseDTO hDom = profesionalService.registrarHorario(drGonzalez.getId(),
+                HorarioProfesionalRequestDTO.builder()
+                        .diaSemana(DiaSemana.VIERNES)
+                        .horaInicio(LocalTime.of(9, 0))
+                        .horaFin(LocalTime.of(12, 0))
+                        .modalidad(ModalidadAtencion.DOMICILIO)
+                        .build());
+        assertThat(hDom.getModalidad()).isEqualTo(ModalidadAtencion.DOMICILIO);
+        assertThat(hDom.getConsultorioId()).isNull();
+
+        // Filtros de búsqueda por sede y modalidad
+        assertThat(profesionalService.listarProfesionales(null, null, sedeCerro.getId(), null, true))
+                .extracting(ProfesionalResponseDTO::getId)
+                .containsExactly(drGonzalez.getId());
+        assertThat(profesionalService.listarProfesionales(null, null, null, ModalidadAtencion.DOMICILIO, true))
+                .hasSize(1)
+                .first()
+                .satisfies(p -> assertThat(p.getAtiendeDomicilio()).isTrue());
+
+        // No permite quitar Box 201 mientras su horario activo siga apuntando a él
+        assertThatThrownBy(() -> profesionalService.actualizarConsultoriosAsignados(
+                drGonzalez.getId(), List.of(boxCentro.getId())))
+                .isInstanceOf(RecursoNoDisponibleException.class)
+                .hasMessageContaining("bloques horarios activos");
+
+        // Desactivar horario de Box 201 -> ahora sí permite quitar Box 201
+        profesionalService.actualizarEstadoHorario(drGonzalez.getId(), hCerro.getId(), false);
+        ProfesionalResponseDTO soloCentro = profesionalService.actualizarConsultoriosAsignados(
+                drGonzalez.getId(), List.of(boxCentro.getId()));
+        assertThat(soloCentro.getConsultorios()).hasSize(1);
     }
 }

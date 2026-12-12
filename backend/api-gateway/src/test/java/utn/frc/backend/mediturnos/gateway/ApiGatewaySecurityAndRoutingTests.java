@@ -366,6 +366,24 @@ class ApiGatewaySecurityAndRoutingTests {
                 .uri("/api/catalogo/profesionales/1/bloqueos/1")
                 .exchange()
                 .expectStatus().isOk();
+
+        webTestClient
+                .mutateWith(mockJwt().authorities(new SimpleGrantedAuthority("ROL_PROFESIONAL")))
+                .put()
+                .uri("/api/catalogo/profesionales/1/consultorios")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{\"consultoriosIds\":[1,4]}")
+                .exchange()
+                .expectStatus().isOk();
+
+        webTestClient
+                .mutateWith(mockJwt().authorities(new SimpleGrantedAuthority("ROL_PACIENTE")))
+                .put()
+                .uri("/api/catalogo/profesionales/1/consultorios")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{\"consultoriosIds\":[1,4]}")
+                .exchange()
+                .expectStatus().isForbidden();
     }
 
     @Test

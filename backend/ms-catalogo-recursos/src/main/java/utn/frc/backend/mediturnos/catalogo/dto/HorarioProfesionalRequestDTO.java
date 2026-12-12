@@ -6,6 +6,7 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import utn.frc.backend.mediturnos.common.enums.DiaSemana;
+import utn.frc.backend.mediturnos.common.enums.ModalidadAtencion;
 
 import java.time.LocalTime;
 
@@ -23,6 +24,11 @@ public class HorarioProfesionalRequestDTO {
 
     @NotNull(message = "La hora de fin es obligatoria")
     private LocalTime horaFin;
+
+    @Builder.Default
+    private ModalidadAtencion modalidad = ModalidadAtencion.PRESENCIAL;
+
+    private Long consultorioId;
 
     @Builder.Default
     private Boolean activo = true;

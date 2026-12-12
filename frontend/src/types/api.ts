@@ -11,6 +11,7 @@ export type DiaSemana =
   | 'DOMINGO';
 
 export type EstadoPago = 'APROBADO' | 'RECHAZADO';
+export type ModalidadAtencion = 'PRESENCIAL' | 'DOMICILIO';
 export type CanalNotificacion = 'TELEGRAM' | 'EMAIL' | 'GOOGLE_CALENDAR';
 export type TipoAlertaNotificacion = 'RESERVA' | 'CONFIRMACION' | 'CANCELACION' | 'REPROGRAMACION';
 export type EstadoEnvioNotificacion = 'ENVIADO' | 'ERROR';
@@ -31,8 +32,11 @@ export interface CompatibilidadRecursoDTO {
   servicioId: number;
   duracionMinutos: number;
   costo: number;
-  sedeId: number;
-  consultorioFijoId: number;
+  modalidad: ModalidadAtencion;
+  sedeId?: number | null;
+  sedeNombre?: string | null;
+  consultorioFijoId?: number | null;
+  consultorioCodigo?: string | null;
   equipamientosIds: number[];
 }
 
@@ -160,7 +164,7 @@ export interface ProfesionalRequestDTO {
   username?: string;
   password?: string;
   especialidadId: number;
-  consultorioFijoId: number;
+  consultoriosIds?: number[];
   matricula: string;
   nombre: string;
   apellido: string;
@@ -175,10 +179,8 @@ export interface ProfesionalResponseDTO {
   keycloakSub: string;
   especialidadId: number;
   especialidadNombre: string;
-  consultorioFijoId: number;
-  consultorioCodigo: string;
-  sedeId: number;
-  sedeNombre: string;
+  consultorios: ConsultorioResponseDTO[];
+  atiendeDomicilio: boolean;
   matricula: string;
   nombre: string;
   apellido: string;
@@ -194,7 +196,7 @@ export interface ProfesionalPerfilUpdateRequestDTO {
 
 export interface ProfesionalEdicionRequestDTO {
   especialidadId: number;
-  consultorioFijoId: number;
+  consultoriosIds?: number[];
   matricula: string;
   nombre: string;
   apellido: string;
@@ -207,10 +209,16 @@ export interface ProfesionalServiciosRequestDTO {
   serviciosIds: number[];
 }
 
+export interface ProfesionalConsultoriosRequestDTO {
+  consultoriosIds: number[];
+}
+
 export interface HorarioProfesionalRequestDTO {
   diaSemana: DiaSemana;
   horaInicio: string;
   horaFin: string;
+  modalidad?: ModalidadAtencion;
+  consultorioId?: number | null;
   activo?: boolean;
 }
 
@@ -220,6 +228,11 @@ export interface HorarioProfesionalResponseDTO {
   diaSemana: DiaSemana;
   horaInicio: string;
   horaFin: string;
+  modalidad: ModalidadAtencion;
+  consultorioId?: number | null;
+  consultorioCodigo?: string | null;
+  sedeId?: number | null;
+  sedeNombre?: string | null;
   activo: boolean;
 }
 
@@ -253,6 +266,7 @@ export interface PacienteRequestDTO {
   apellido: string;
   email: string;
   telefonoWhatsapp: string;
+  direccion?: string;
 }
 
 export interface RegistroPacienteRequestDTO {
@@ -263,10 +277,12 @@ export interface RegistroPacienteRequestDTO {
   apellido: string;
   email: string;
   telefonoWhatsapp: string;
+  direccion?: string;
 }
 
 export interface PacientePerfilUpdateRequestDTO {
   telefonoWhatsapp: string;
+  direccion?: string;
 }
 
 export interface PacienteResponseDTO {
@@ -277,6 +293,7 @@ export interface PacienteResponseDTO {
   apellido: string;
   email: string;
   telefonoWhatsapp: string;
+  direccion?: string | null;
   cantidadPenalizaciones: number;
   activo: boolean;
   fechaAlta: string;
@@ -288,6 +305,7 @@ export interface TurnoRequestDTO {
   servicioId: number;
   fecha: string;
   horaInicio: string;
+  direccionDomicilio?: string;
 }
 
 export interface TurnoResponseDTO {
@@ -296,8 +314,10 @@ export interface TurnoResponseDTO {
   pacienteNombreCompleto: string;
   profesionalId: number;
   servicioId: number;
-  consultorioId: number;
-  sedeId: number;
+  consultorioId?: number | null;
+  sedeId?: number | null;
+  modalidad: ModalidadAtencion;
+  direccionDomicilio?: string | null;
   equipamientosIds: number[];
   fecha: string;
   horaInicio: string;
@@ -329,6 +349,7 @@ export interface PagoResponseDTO {
 export interface ReprogramacionTurnoRequestDTO {
   nuevaFecha: string;
   nuevaHoraInicio: string;
+  direccionDomicilio?: string;
 }
 
 export interface CancelacionBloqueProfesionalRequestDTO {

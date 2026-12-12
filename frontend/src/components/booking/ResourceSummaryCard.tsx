@@ -1,8 +1,9 @@
-import { Building2, CalendarCheck, Clock, Cpu, DoorOpen, Stethoscope } from 'lucide-react';
+import { Building2, CalendarCheck, Clock, Cpu, DoorOpen, Home, MapPin, Stethoscope } from 'lucide-react';
 import { AlertBanner } from '@/components/ui/AlertBanner';
 import { Avatar } from '@/components/ui/Avatar';
 import { Badge } from '@/components/ui/Badge';
 import { cn } from '@/lib/cn';
+import type { ModalidadAtencion } from '@/types/api';
 
 export interface ResourceSummaryEquipment {
   nombre: string;
@@ -15,11 +16,14 @@ export interface ResourceSummaryCardProps {
   servicioNombre: string;
   duracionMinutos: number;
   costo: number;
-  sedeNombre: string;
-  sedeDireccion?: string;
+  modalidad?: ModalidadAtencion;
+  sedeNombre?: string | null;
+  sedeDireccion?: string | null;
   sedeActiva?: boolean;
-  consultorioNombre: string;
+  consultorioNombre?: string | null;
   consultorioOperativo?: boolean;
+  direccionDomicilio?: string | null;
+  ubicacionesDisponibles?: string[];
   equipamientos?: ResourceSummaryEquipment[];
   selectedDateLabel?: string | null;
   selectedHora?: string | null;
@@ -41,11 +45,14 @@ export function ResourceSummaryCard({
   servicioNombre,
   duracionMinutos,
   costo,
+  modalidad,
   sedeNombre,
   sedeDireccion,
   sedeActiva = true,
   consultorioNombre,
   consultorioOperativo = true,
+  direccionDomicilio,
+  ubicacionesDisponibles = [],
   equipamientos = [],
   selectedDateLabel,
   selectedHora,
@@ -81,31 +88,65 @@ export function ResourceSummaryCard({
       </div>
 
       <div className="space-y-3 border-t border-hairline-soft pt-4 text-body-sm">
-        <div className="flex items-start gap-2.5">
-          <Building2 className="mt-0.5 h-4 w-4 shrink-0 text-muted" strokeWidth={1.75} aria-hidden="true" />
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 font-medium text-ink">
-              <span>{sedeNombre}</span>
-              {!sedeActiva && <Badge variant="orange">Inactiva</Badge>}
+        {modalidad === 'DOMICILIO' ? (
+          <div className="flex items-start gap-2.5">
+            <Home className="mt-0.5 h-4 w-4 shrink-0 text-brand-accent" strokeWidth={1.75} aria-hidden="true" />
+            <div className="min-w-0 space-y-1">
+              <Badge variant="accent">Atención a domicilio</Badge>
+              <div className="text-caption text-muted">
+                {direccionDomicilio || 'Vas a indicar la dirección de visita al confirmar el turno.'}
+              </div>
             </div>
-            {sedeDireccion && <div className="text-caption text-muted">{sedeDireccion}</div>}
           </div>
-        </div>
+        ) : sedeNombre ? (
+          <>
+            <div className="flex items-start gap-2.5">
+              <Building2 className="mt-0.5 h-4 w-4 shrink-0 text-muted" strokeWidth={1.75} aria-hidden="true" />
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 font-medium text-ink">
+                  <span>{sedeNombre}</span>
+                  {!sedeActiva && <Badge variant="orange">Inactiva</Badge>}
+                </div>
+                {sedeDireccion && <div className="text-caption text-muted">{sedeDireccion}</div>}
+              </div>
+            </div>
 
-        <div className="flex items-start gap-2.5">
-          <DoorOpen className="mt-0.5 h-4 w-4 shrink-0 text-muted" strokeWidth={1.75} aria-hidden="true" />
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-body-sm font-medium text-ink">{consultorioNombre}</span>
-              {!consultorioOperativo && (
-                <span className="text-caption rounded-pill bg-error-soft px-2 py-0.5 text-error-ink">
-                  En mantenimiento
-                </span>
+            {consultorioNombre && (
+              <div className="flex items-start gap-2.5">
+                <DoorOpen className="mt-0.5 h-4 w-4 shrink-0 text-muted" strokeWidth={1.75} aria-hidden="true" />
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-body-sm font-medium text-ink">{consultorioNombre}</span>
+                    {!consultorioOperativo && (
+                      <span className="text-caption rounded-pill bg-error-soft px-2 py-0.5 text-error-ink">
+                        En mantenimiento
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-caption text-muted">Consultorio asignado</div>
+                </div>
+              </div>
+            )}
+          </>
+        ) : (
+          <div className="flex items-start gap-2.5">
+            <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-muted" strokeWidth={1.75} aria-hidden="true" />
+            <div className="min-w-0 space-y-1.5">
+              <div className="text-body-sm font-medium text-ink">Ubicaciones de atención</div>
+              {ubicacionesDisponibles.length > 0 ? (
+                <ul className="space-y-1 text-caption text-muted">
+                  {ubicacionesDisponibles.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+              ) : (
+                <div className="text-caption text-muted">
+                  Elegí un día y horario para ver la sede o modalidad asignada.
+                </div>
               )}
             </div>
-            <div className="text-caption text-muted">Consultorio asignado</div>
           </div>
-        </div>
+        )}
 
         {equipamientos.length > 0 && (
           <div className="flex items-start gap-2.5">

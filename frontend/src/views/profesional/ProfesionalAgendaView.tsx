@@ -17,9 +17,17 @@ import {
   TurnoStatusBadge,
   type DataTableColumn,
 } from '@/components/ui';
-import { formatArs, formatTimeShort, toLocalIsoDate } from '@/lib/scheduleUtils';
+import {
+  formatArs,
+  formatProfesionalUbicacionesSummary,
+  formatTimeShort,
+  formatTurnoUbicacion,
+  toLocalIsoDate,
+} from '@/lib/scheduleUtils';
 import type {
+  ConsultorioResponseDTO,
   ProfesionalResponseDTO,
+  SedeResponseDTO,
   ServicioResponseDTO,
   TurnoResponseDTO,
 } from '@/types/api';
@@ -35,11 +43,14 @@ export function ProfesionalAgendaView({
 }) {
   const [turnos, setTurnos] = useState<TurnoResponseDTO[]>([]);
   const [servicios, setServicios] = useState<ServicioResponseDTO[]>([]);
+  const [sedes, setSedes] = useState<SedeResponseDTO[]>([]);
+  const [consultorios, setConsultorios] = useState<ConsultorioResponseDTO[]>([]);
   const [viewMode, setViewMode] = useState<AgendaViewMode>('semanal');
   const [fechaFiltro, setFechaFiltro] = useState<string>('');
   const [pacienteSearch, setPacienteSearch] = useState<string>('');
   const [pacienteSelect, setPacienteSelect] = useState<string>('');
   const [servicioFilter, setServicioFilter] = useState<string>('');
+  const [ubicacionFilter, setUbicacionFilter] = useState<string>('');
   const [pagoFilter, setPagoFilter] = useState<PagoFilter>('todos');
   const [statusFilter, setStatusFilter] = useState<AgendaFilter>('todos');
   const [loading, setLoading] = useState(true);
@@ -51,12 +62,14 @@ export function ProfesionalAgendaView({
     setLoading(true);
     setErrorBanner(null);
     try {
-      const [turnosData, servsData] = await Promise.all([
+      const [turnosData, servsData, sedesData, consData] = await Promise.all([
         reservasApi.listarTurnos({
           profesionalId: profesional.id,
           fecha: fechaFiltro || undefined,
         }),
         catalogoApi.listarServicios(),
+        catalogoApi.listarSedes(),
+        catalogoApi.listarConsultorios(),
       ]);
       setTurnos(
         [...turnosData].sort((a, b) =>
@@ -64,6 +77,8 @@ export function ProfesionalAgendaView({
         ),
       );
       setServicios(servsData);
+      setSedes(sedesData);
+      setConsultorios(consData);
     } catch (err) {
       setErrorBanner(formatApiError(err));
     } finally {
@@ -76,6 +91,33 @@ export function ProfesionalAgendaView({
   }, [cargarAgenda]);
 
   const servMap = useMemo(() => new Map(servicios.map((s) => [s.id, s])), [servicios]);
+  const sedeMap = useMemo(() => new Map(sedes.map((s) => [s.id, s])), [sedes]);
+  const consultorioMap = useMemo(
+    () => new Map(consultorios.map((c) => [c.id, c])),
+    [consultorios],
+  );
+
+  const ubicacionOptions = useMemo(() => {
+    const sedeIds = new Set<number>();
+    for (const c of profesional.consultorios ?? []) {
+      sedeIds.add(c.sedeId);
+    }
+    for (const t of turnos) {
+      if (t.sedeId != null) sedeIds.add(t.sedeId);
+    }
+    const sedeOpts = Array.from(sedeIds)
+      .map((id) => ({
+        value: `SEDE:${id}`,
+        label: sedeMap.get(id)?.nombre ?? `Sede #${id}`,
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label, 'es'));
+
+    return [
+      { value: '', label: 'Todas las ubicaciones' },
+      { value: 'DOMICILIO', label: 'A domicilio' },
+      ...sedeOpts,
+    ];
+  }, [profesional.consultorios, turnos, sedeMap]);
 
   const pacienteOptions = useMemo(() => {
     const map = new Map<number, string>();
@@ -108,11 +150,16 @@ export function ProfesionalAgendaView({
       if (q && !t.pacienteNombreCompleto.toLowerCase().includes(q)) return false;
       if (pacienteSelect && String(t.pacienteId) !== pacienteSelect) return false;
       if (servicioFilter && String(t.servicioId) !== servicioFilter) return false;
+      if (ubicacionFilter === 'DOMICILIO' && t.modalidad !== 'DOMICILIO') return false;
+      if (ubicacionFilter.startsWith('SEDE:')) {
+        const targetSedeId = Number(ubicacionFilter.slice(5));
+        if (t.modalidad !== 'PRESENCIAL' || t.sedeId !== targetSedeId) return false;
+      }
       if (pagoFilter === 'pagado' && !t.pagado) return false;
       if (pagoFilter === 'pendiente' && t.pagado) return false;
       return true;
     });
-  }, [turnos, pacienteSearch, pacienteSelect, servicioFilter, pagoFilter]);
+  }, [turnos, pacienteSearch, pacienteSelect, servicioFilter, ubicacionFilter, pagoFilter]);
 
   const counts = useMemo(
     () => ({
@@ -159,6 +206,7 @@ export function ProfesionalAgendaView({
       pacienteSearch.trim() ||
       pacienteSelect ||
       servicioFilter ||
+      ubicacionFilter ||
       pagoFilter !== 'todos' ||
       statusFilter !== 'todos',
   );
@@ -168,6 +216,7 @@ export function ProfesionalAgendaView({
     setPacienteSearch('');
     setPacienteSelect('');
     setServicioFilter('');
+    setUbicacionFilter('');
     setPagoFilter('todos');
     setStatusFilter('todos');
   };
@@ -255,14 +304,14 @@ export function ProfesionalAgendaView({
       },
       {
         key: 'servicio',
-        header: 'Prestación',
+        header: 'Prestación y Ubicación',
         render: (t) => (
           <div>
             <div className="font-medium text-ink">
               {servMap.get(t.servicioId)?.nombre ?? 'Consulta médica'}
             </div>
             <div className="text-caption text-muted">
-              {profesional.sedeNombre} · {profesional.consultorioCodigo}
+              {formatTurnoUbicacion(t, sedeMap, consultorioMap)}
             </div>
           </div>
         ),
@@ -293,8 +342,8 @@ export function ProfesionalAgendaView({
     ],
     [
       servMap,
-      profesional.sedeNombre,
-      profesional.consultorioCodigo,
+      sedeMap,
+      consultorioMap,
       renderAsistenciaActions,
     ],
   );
@@ -320,7 +369,7 @@ export function ProfesionalAgendaView({
                   MP {profesional.matricula}
                 </span>
                 <span className="text-caption text-muted">
-                  · {profesional.sedeNombre} · {profesional.consultorioCodigo}
+                  · {formatProfesionalUbicacionesSummary(profesional)}
                 </span>
               </div>
             </div>
@@ -368,7 +417,7 @@ export function ProfesionalAgendaView({
           ) : undefined
         }
       >
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-6">
           <Input
             label="Buscar paciente"
             placeholder="Nombre o apellido..."
@@ -381,6 +430,12 @@ export function ProfesionalAgendaView({
             value={pacienteSelect}
             onChange={(e) => setPacienteSelect(e.target.value)}
             options={[{ value: '', label: 'Todos los pacientes' }, ...pacienteOptions]}
+          />
+          <Select
+            label="Ubicación"
+            value={ubicacionFilter}
+            onChange={(e) => setUbicacionFilter(e.target.value)}
+            options={ubicacionOptions}
           />
           <Select
             label="Prestación"
@@ -479,7 +534,7 @@ export function ProfesionalAgendaView({
           turnos={filteredTurnos}
           getPrimaryLabel={(t) => t.pacienteNombreCompleto}
           getSecondaryLabel={(t) => servMap.get(t.servicioId)?.nombre ?? 'Consulta médica'}
-          getLocationLabel={() => `${profesional.sedeNombre} · ${profesional.consultorioCodigo}`}
+          getLocationLabel={(t) => formatTurnoUbicacion(t, sedeMap, consultorioMap)}
           renderDetailActions={renderAsistenciaActions}
           focusDateIso={fechaFiltro || undefined}
           loading={loading}

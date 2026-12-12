@@ -15,9 +15,11 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import utn.frc.backend.mediturnos.common.dto.CompatibilidadRecursoDTO;
 import utn.frc.backend.mediturnos.common.enums.EstadoPago;
 import utn.frc.backend.mediturnos.common.enums.EstadoTurno;
+import utn.frc.backend.mediturnos.common.enums.ModalidadAtencion;
 import utn.frc.backend.mediturnos.common.enums.TipoAlertaNotificacion;
 import utn.frc.backend.mediturnos.common.exception.ColisionHorariaException;
 import utn.frc.backend.mediturnos.common.exception.EstadoTurnoInvalidoException;
+import utn.frc.backend.mediturnos.common.exception.ReglaNegocioException;
 import utn.frc.backend.mediturnos.reservas.client.CatalogoClient;
 import utn.frc.backend.mediturnos.reservas.dto.CancelacionBloqueProfesionalRequestDTO;
 import utn.frc.backend.mediturnos.reservas.dto.CancelacionBloqueProfesionalResponseDTO;
@@ -545,5 +547,135 @@ class TurnoServiceReglasNegocioTest {
 
         assertEquals(EstadoTurno.CONFIRMADO, response.getEstadoTurnoActual());
         verify(notificacionService).enviarNotificacionResiliente(eq(turno), eq(pacienteTest), eq(TipoAlertaNotificacion.CONFIRMACION), anyString());
+    }
+
+    @Test
+    @DisplayName("DOMICILIO: permite reservar turno a domicilio con dirección explícita o fallback del perfil, sin consultorio/sede")
+    void testSolicitarTurnoDomicilioExitoso() {
+        mockSecurityContext("user-sub-001", "ROL_PACIENTE");
+        pacienteTest.setDireccion("Av. Colón 1280, Córdoba");
+        when(pacienteService.obtenerEntidadAutenticada()).thenReturn(pacienteTest);
+
+        CompatibilidadRecursoDTO compatDom = CompatibilidadRecursoDTO.builder()
+                .profesionalId(2L)
+                .servicioId(5L)
+                .duracionMinutos(30)
+                .costo(new BigDecimal("14000.00"))
+                .modalidad(ModalidadAtencion.DOMICILIO)
+                .sedeId(null)
+                .consultorioFijoId(null)
+                .equipamientosIds(List.of())
+                .build();
+
+        when(catalogoClient.obtenerCompatibilidad(any(), any(), any(), any())).thenReturn(compatDom);
+        when(turnoRepository.save(any(Turno.class))).thenAnswer(inv -> {
+            Turno t = inv.getArgument(0);
+            t.setId(50L);
+            return t;
+        });
+
+        // Caso 1: dirección explícita en el turno
+        TurnoResponseDTO resExplicita = turnoService.solicitarTurno(TurnoRequestDTO.builder()
+                .profesionalId(2L)
+                .servicioId(5L)
+                .fecha(LocalDate.of(2026, 11, 20))
+                .horaInicio(LocalTime.of(10, 0))
+                .direccionDomicilio("Bv. Chacabuco 550")
+                .build());
+
+        assertEquals(ModalidadAtencion.DOMICILIO, resExplicita.getModalidad());
+        assertEquals("Bv. Chacabuco 550", resExplicita.getDireccionDomicilio());
+        assertNull(resExplicita.getSedeId());
+        assertNull(resExplicita.getConsultorioId());
+        verify(validadorColisionService).validarNoColision(
+                eq(1L), eq(2L), isNull(), eq(List.of()),
+                eq(LocalDate.of(2026, 11, 20)), eq(LocalTime.of(10, 0)), eq(LocalTime.of(10, 30)), isNull());
+
+        // Caso 2: sin dirección en request -> usa fallback del perfil
+        TurnoResponseDTO resFallback = turnoService.solicitarTurno(TurnoRequestDTO.builder()
+                .profesionalId(2L)
+                .servicioId(5L)
+                .fecha(LocalDate.of(2026, 11, 20))
+                .horaInicio(LocalTime.of(11, 0))
+                .build());
+        assertEquals("Av. Colón 1280, Córdoba", resFallback.getDireccionDomicilio());
+    }
+
+    @Test
+    @DisplayName("DOMICILIO: rechaza con 400 si el turno es a domicilio y ni el request ni el paciente tienen dirección")
+    void testSolicitarTurnoDomicilioSinDireccionFalla() {
+        mockSecurityContext("user-sub-001", "ROL_PACIENTE");
+        pacienteTest.setDireccion(null);
+        when(pacienteService.obtenerEntidadAutenticada()).thenReturn(pacienteTest);
+
+        CompatibilidadRecursoDTO compatDom = CompatibilidadRecursoDTO.builder()
+                .profesionalId(2L)
+                .servicioId(5L)
+                .duracionMinutos(30)
+                .costo(new BigDecimal("14000.00"))
+                .modalidad(ModalidadAtencion.DOMICILIO)
+                .equipamientosIds(List.of())
+                .build();
+        when(catalogoClient.obtenerCompatibilidad(any(), any(), any(), any())).thenReturn(compatDom);
+
+        assertThrows(ReglaNegocioException.class, () -> turnoService.solicitarTurno(TurnoRequestDTO.builder()
+                .profesionalId(2L)
+                .servicioId(5L)
+                .fecha(LocalDate.of(2026, 11, 20))
+                .horaInicio(LocalTime.of(10, 0))
+                .build()));
+        verify(turnoRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("RN-07: Reprogramación de turno pagado cambiando de PRESENCIAL a DOMICILIO conserva costo y pasa a CONFIRMADO")
+    void testReprogramacionDePresencialADomicilioSinDobleCobro() {
+        mockSecurityContext("user-sub-001", "ROL_PACIENTE");
+
+        Turno turno = Turno.builder()
+                .id(77L)
+                .paciente(pacienteTest)
+                .profesionalId(1L)
+                .servicioId(5L)
+                .consultorioId(1L)
+                .sedeId(1L)
+                .modalidad(ModalidadAtencion.PRESENCIAL)
+                .fecha(LocalDate.of(2026, 11, 18))
+                .horaInicio(LocalTime.of(11, 0))
+                .horaFin(LocalTime.of(11, 30))
+                .costoAcordado(new BigDecimal("14000.00"))
+                .estado(EstadoTurno.PENDIENTE_REPROGRAMACION)
+                .pagado(true)
+                .equipamientos(new ArrayList<>())
+                .build();
+
+        when(turnoRepository.findById(77L)).thenReturn(Optional.of(turno));
+
+        CompatibilidadRecursoDTO compatDom = CompatibilidadRecursoDTO.builder()
+                .profesionalId(1L)
+                .servicioId(5L)
+                .duracionMinutos(30)
+                .costo(new BigDecimal("14000.00"))
+                .modalidad(ModalidadAtencion.DOMICILIO)
+                .sedeId(null)
+                .consultorioFijoId(null)
+                .equipamientosIds(List.of())
+                .build();
+        when(catalogoClient.obtenerCompatibilidad(eq(1L), eq(5L), eq(LocalDate.of(2026, 11, 27)), eq(LocalTime.of(9, 30))))
+                .thenReturn(compatDom);
+        when(turnoRepository.save(any(Turno.class))).thenAnswer(i -> i.getArgument(0));
+
+        TurnoResponseDTO updated = turnoService.reprogramarTurno(77L, ReprogramacionTurnoRequestDTO.builder()
+                .nuevaFecha(LocalDate.of(2026, 11, 27))
+                .nuevaHoraInicio(LocalTime.of(9, 30))
+                .direccionDomicilio("Av. Hipólito Yrigoyen 320")
+                .build());
+
+        assertEquals(EstadoTurno.CONFIRMADO, updated.getEstado());
+        assertEquals(ModalidadAtencion.DOMICILIO, updated.getModalidad());
+        assertEquals("Av. Hipólito Yrigoyen 320", updated.getDireccionDomicilio());
+        assertNull(updated.getSedeId());
+        assertNull(updated.getConsultorioId());
+        assertEquals(new BigDecimal("14000.00"), updated.getCostoAcordado());
     }
 }

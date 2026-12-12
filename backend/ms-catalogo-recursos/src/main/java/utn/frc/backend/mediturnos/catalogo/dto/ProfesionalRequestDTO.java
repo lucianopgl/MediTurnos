@@ -28,8 +28,7 @@ public class ProfesionalRequestDTO {
     @NotNull(message = "El identificador de especialidad es obligatorio")
     private Long especialidadId;
 
-    @NotNull(message = "El identificador de consultorio fijo es obligatorio")
-    private Long consultorioFijoId;
+    private List<Long> consultoriosIds;
 
     @NotBlank(message = "La matrícula profesional es obligatoria")
     private String matricula;

@@ -7,6 +7,7 @@ import type {
   EstadoRecursoCatalogoRequestDTO,
   EstadoRecursoCatalogoResponseDTO,
   ImpactoRecursoTurnosDTO,
+  ModalidadAtencion,
   NotificacionResponseDTO,
   PacientePerfilUpdateRequestDTO,
   PacienteRequestDTO,
@@ -53,6 +54,7 @@ export const reservasApi = {
     pacienteId?: number;
     profesionalId?: number;
     sedeId?: number;
+    modalidad?: ModalidadAtencion;
     fecha?: string;
     estado?: EstadoTurno;
   }) =>

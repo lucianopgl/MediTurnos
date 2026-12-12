@@ -28,6 +28,7 @@ public class SedeService {
     private final EquipamientoRepository equipamientoRepository;
     private final ProfesionalRepository profesionalRepository;
     private final ServicioRepository servicioRepository;
+    private final HorarioProfesionalRepository horarioProfesionalRepository;
 
     @Transactional
     public SedeResponseDTO registrarSede(SedeRequestDTO request) {
@@ -100,9 +101,10 @@ public class SedeService {
             );
         }
 
-        if (profesionalRepository.existsByConsultorioFijoSedeId(id)) {
+        if (profesionalRepository.existsByConsultoriosAsignadosSedeId(id)
+                || horarioProfesionalRepository.existsByConsultorioSedeId(id)) {
             throw new RecursoNoDisponibleException(
-                    "No se puede eliminar físicamente la sede porque existen profesionales asignados a consultorios de esta sede",
+                    "No se puede eliminar físicamente la sede porque existen profesionales o bloques horarios asignados a consultorios de esta sede",
                     HttpStatus.CONFLICT,
                     "INTEGRIDAD_CATALOGO"
             );

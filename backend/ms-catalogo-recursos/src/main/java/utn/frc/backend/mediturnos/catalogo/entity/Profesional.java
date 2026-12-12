@@ -26,9 +26,15 @@ public class Profesional {
     @JoinColumn(name = "especialidad_id", nullable = false)
     private Especialidad especialidad;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "consultorio_fijo_id", nullable = false)
-    private Consultorio consultorioFijo;
+    @ManyToMany(fetch = FetchType.LAZY)
+    @JoinTable(
+            name = "profesional_consultorios",
+            schema = "schema_catalogo",
+            joinColumns = @JoinColumn(name = "profesional_id"),
+            inverseJoinColumns = @JoinColumn(name = "consultorio_id")
+    )
+    @Builder.Default
+    private Set<Consultorio> consultoriosAsignados = new HashSet<>();
 
     @Column(nullable = false, unique = true, length = 50)
     private String matricula;

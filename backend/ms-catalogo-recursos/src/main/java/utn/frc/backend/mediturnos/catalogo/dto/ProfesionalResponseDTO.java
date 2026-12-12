@@ -17,10 +17,8 @@ public class ProfesionalResponseDTO {
     private String keycloakSub;
     private Long especialidadId;
     private String especialidadNombre;
-    private Long consultorioFijoId;
-    private String consultorioCodigo;
-    private Long sedeId;
-    private String sedeNombre;
+    private List<ConsultorioResponseDTO> consultorios;
+    private Boolean atiendeDomicilio;
     private String matricula;
     private String nombre;
     private String apellido;

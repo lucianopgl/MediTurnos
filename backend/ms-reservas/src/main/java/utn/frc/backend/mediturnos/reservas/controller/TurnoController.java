@@ -7,6 +7,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import utn.frc.backend.mediturnos.common.enums.EstadoTurno;
+import utn.frc.backend.mediturnos.common.enums.ModalidadAtencion;
 import utn.frc.backend.mediturnos.reservas.dto.*;
 import utn.frc.backend.mediturnos.reservas.service.TurnoService;
 
@@ -36,9 +37,10 @@ public class TurnoController {
             @RequestParam(required = false) Long pacienteId,
             @RequestParam(required = false) Long profesionalId,
             @RequestParam(required = false) Long sedeId,
+            @RequestParam(required = false) ModalidadAtencion modalidad,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fecha,
             @RequestParam(required = false) EstadoTurno estado) {
-        return ResponseEntity.ok(turnoService.listarTurnos(pacienteId, profesionalId, sedeId, fecha, estado));
+        return ResponseEntity.ok(turnoService.listarTurnos(pacienteId, profesionalId, sedeId, modalidad, fecha, estado));
     }
 
     @PostMapping("/{id}/pagos")

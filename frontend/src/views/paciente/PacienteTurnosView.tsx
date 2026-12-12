@@ -20,13 +20,17 @@ import {
   buildSlotsForDate,
   formatArs,
   formatTimeShort,
+  formatTurnoUbicacion,
   getAvailableJsDays,
   hoursUntilAppointment,
   toLocalIsoDate,
 } from '@/lib/scheduleUtils';
 import type {
   AgendaProfesionalResponseDTO,
+  ConsultorioResponseDTO,
+  PacienteResponseDTO,
   ProfesionalResponseDTO,
+  SedeResponseDTO,
   ServicioResponseDTO,
   TurnoResponseDTO,
 } from '@/types/api';
@@ -39,6 +43,8 @@ export function PacienteTurnosView() {
   const [turnos, setTurnos] = useState<TurnoResponseDTO[]>([]);
   const [profesionales, setProfesionales] = useState<ProfesionalResponseDTO[]>([]);
   const [servicios, setServicios] = useState<ServicioResponseDTO[]>([]);
+  const [sedes, setSedes] = useState<SedeResponseDTO[]>([]);
+  const [miPerfil, setMiPerfil] = useState<PacienteResponseDTO | null>(null);
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState<TurnoViewMode>('calendario');
   const [filter, setFilter] = useState<PacienteTurnoFilter>('todos');
@@ -64,16 +70,18 @@ export function PacienteTurnosView() {
   const [reprogMonth, setReprogMonth] = useState<Date>(() => new Date());
   const [reprogDate, setReprogDate] = useState<string | null>(null);
   const [reprogHora, setReprogHora] = useState<string | null>(null);
+  const [reprogDireccion, setReprogDireccion] = useState('');
   const [reprogramming, setReprogramming] = useState(false);
 
   const cargar = useCallback(async () => {
     setLoading(true);
     setErrorBanner(null);
     try {
-      const [turnosData, profsData, servsData] = await Promise.all([
+      const [turnosData, profsData, servsData, sedesData] = await Promise.all([
         reservasApi.listarTurnos(),
         catalogoApi.listarProfesionales(),
         catalogoApi.listarServicios(),
+        catalogoApi.listarSedes(),
       ]);
       setTurnos(
         [...turnosData].sort((a, b) =>
@@ -82,6 +90,13 @@ export function PacienteTurnosView() {
       );
       setProfesionales(profsData);
       setServicios(servsData);
+      setSedes(sedesData);
+      try {
+        const perfil = await reservasApi.obtenerMiPerfilPaciente();
+        setMiPerfil(perfil);
+      } catch {
+        setMiPerfil(null);
+      }
     } catch (err) {
       setErrorBanner(formatApiError(err));
     } finally {
@@ -98,6 +113,16 @@ export function PacienteTurnosView() {
     [profesionales],
   );
   const servMap = useMemo(() => new Map(servicios.map((s) => [s.id, s])), [servicios]);
+  const sedeMap = useMemo(() => new Map(sedes.map((s) => [s.id, s])), [sedes]);
+  const consultorioMap = useMemo(() => {
+    const map = new Map<number, ConsultorioResponseDTO>();
+    for (const p of profesionales) {
+      for (const c of p.consultorios ?? []) {
+        map.set(c.id, c);
+      }
+    }
+    return map;
+  }, [profesionales]);
 
   const getServiceName = useCallback(
     (t: TurnoResponseDTO) => servMap.get(t.servicioId)?.nombre ?? 'Consulta médica',
@@ -107,10 +132,11 @@ export function PacienteTurnosView() {
   const getSubtitle = useCallback(
     (t: TurnoResponseDTO) => {
       const prof = profMap.get(t.profesionalId);
-      if (!prof) return 'Profesional asignado';
-      return `${prof.nombre} ${prof.apellido} · ${prof.sedeNombre} (${prof.consultorioCodigo})`;
+      const profLabel = prof ? `${prof.nombre} ${prof.apellido}` : 'Profesional asignado';
+      const ubicacion = formatTurnoUbicacion(t, sedeMap, consultorioMap);
+      return `${profLabel} · ${ubicacion}`;
     },
-    [profMap],
+    [profMap, sedeMap, consultorioMap],
   );
 
   const profesionalOptions = useMemo(() => {
@@ -243,36 +269,49 @@ export function PacienteTurnosView() {
     }
   };
 
-  const openReprogramModal = useCallback(async (t: TurnoResponseDTO) => {
-    setReprogTurno(t);
-    setReprogDate(null);
-    setReprogHora(null);
-    setReprogMonth(new Date());
-    setReprogAgenda(null);
-    setErrorBanner(null);
-    try {
-      const agenda = await catalogoApi.obtenerAgendaProfesional(t.profesionalId);
-      setReprogAgenda(agenda);
-    } catch (err) {
-      setErrorBanner(formatApiError(err));
-    }
-  }, []);
+  const openReprogramModal = useCallback(
+    async (t: TurnoResponseDTO) => {
+      setReprogTurno(t);
+      setReprogDate(null);
+      setReprogHora(null);
+      setReprogDireccion(t.direccionDomicilio ?? miPerfil?.direccion ?? '');
+      setReprogMonth(new Date());
+      setReprogAgenda(null);
+      setErrorBanner(null);
+      try {
+        const agenda = await catalogoApi.obtenerAgendaProfesional(t.profesionalId);
+        setReprogAgenda(agenda);
+      } catch (err) {
+        setErrorBanner(formatApiError(err));
+      }
+    },
+    [miPerfil?.direccion],
+  );
 
   const reprogSlots = useMemo(() => {
     if (!reprogTurno || !reprogDate || !reprogAgenda) return [];
     const serv = servMap.get(reprogTurno.servicioId);
     const duracion = serv?.duracionMinutos ?? 30;
-    return buildSlotsForDate(reprogAgenda, reprogDate, duracion, turnos);
+    return buildSlotsForDate(reprogAgenda, reprogDate, duracion, turnos, 'ALL');
   }, [reprogTurno, reprogDate, reprogAgenda, servMap, turnos]);
+
+  const selectedReprogSlot = useMemo(
+    () => reprogSlots.find((s) => s.horaInicio === reprogHora) ?? null,
+    [reprogSlots, reprogHora],
+  );
+
+  const reprogEsDomicilio = selectedReprogSlot?.modalidad === 'DOMICILIO';
 
   const handleConfirmReprogram = async () => {
     if (!reprogTurno || !reprogDate || !reprogHora) return;
+    if (reprogEsDomicilio && !reprogDireccion.trim()) return;
     setReprogramming(true);
     setErrorBanner(null);
     try {
       const updated = await reservasApi.reprogramarTurno(reprogTurno.id, {
         nuevaFecha: reprogDate,
         nuevaHoraInicio: reprogHora,
+        direccionDomicilio: reprogEsDomicilio ? reprogDireccion.trim() : undefined,
       });
       setReprogTurno(null);
       setSuccessMsg(
@@ -603,7 +642,7 @@ export function PacienteTurnosView() {
             </Button>
             <Button
               variant="primary"
-              disabled={!reprogDate || !reprogHora}
+              disabled={!reprogDate || !reprogHora || (reprogEsDomicilio && !reprogDireccion.trim())}
               loading={reprogramming}
               onClick={() => void handleConfirmReprogram()}
             >
@@ -647,6 +686,30 @@ export function PacienteTurnosView() {
                 loading={!reprogAgenda}
               />
             </div>
+
+            {selectedReprogSlot && (
+              <div className="space-y-3 border-t border-hairline-soft pt-4">
+                <div className="flex justify-between rounded-md bg-surface-soft px-4 py-2.5 text-body-sm">
+                  <span className="text-muted">Nueva ubicación</span>
+                  <span className="font-medium text-ink">
+                    {reprogEsDomicilio
+                      ? 'Atención a domicilio'
+                      : [selectedReprogSlot.sedeNombre, selectedReprogSlot.consultorioCodigo]
+                          .filter(Boolean)
+                          .join(' · ') || 'Presencial en sede'}
+                  </span>
+                </div>
+                {reprogEsDomicilio && (
+                  <Input
+                    label="Dirección de visita"
+                    required
+                    placeholder="Ej. Bv. San Juan 450, Piso 3, Córdoba"
+                    value={reprogDireccion}
+                    onChange={(e) => setReprogDireccion(e.target.value)}
+                  />
+                )}
+              </div>
+            )}
           </div>
         )}
       </Modal>

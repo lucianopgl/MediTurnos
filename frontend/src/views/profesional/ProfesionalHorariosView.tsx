@@ -1,5 +1,5 @@
 import { Pencil, Plus, Power, Trash2 } from 'lucide-react';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { catalogoApi } from '@/api/catalogoApi';
 import { formatApiError } from '@/api/httpClient';
 import {
@@ -30,6 +30,13 @@ type DeleteAgendaTarget =
   | { tipo: 'horario'; item: HorarioProfesionalResponseDTO }
   | { tipo: 'bloqueo'; item: BloqueoAgendaResponseDTO };
 
+function toUbicacionKey(h: Pick<HorarioProfesionalResponseDTO, 'modalidad' | 'consultorioId'>): string {
+  if (h.modalidad === 'DOMICILIO' || h.consultorioId == null) {
+    return 'DOMICILIO';
+  }
+  return String(h.consultorioId);
+}
+
 export function ProfesionalHorariosView({
   profesional,
 }: {
@@ -40,6 +47,9 @@ export function ProfesionalHorariosView({
   const [diaSemana, setDiaSemana] = useState<DiaSemana>('LUNES');
   const [horaInicio, setHoraInicio] = useState('08:00');
   const [horaFin, setHoraFin] = useState('12:00');
+  const [ubicacionKey, setUbicacionKey] = useState<string>(() =>
+    profesional.consultorios[0] ? String(profesional.consultorios[0].id) : 'DOMICILIO',
+  );
   const [submitting, setSubmitting] = useState(false);
   const [togglingId, setTogglingId] = useState<number | null>(null);
   const [errorBanner, setErrorBanner] = useState<ReturnType<typeof formatApiError> | null>(null);
@@ -50,6 +60,7 @@ export function ProfesionalHorariosView({
   const [editHorarioDia, setEditHorarioDia] = useState<DiaSemana>('LUNES');
   const [editHorarioInicio, setEditHorarioInicio] = useState('08:00');
   const [editHorarioFin, setEditHorarioFin] = useState('12:00');
+  const [editUbicacionKey, setEditUbicacionKey] = useState<string>('DOMICILIO');
   const [savingEdit, setSavingEdit] = useState(false);
 
   // Modal edición de bloqueo puntual
@@ -62,6 +73,44 @@ export function ProfesionalHorariosView({
   // Modal confirmación baja física
   const [deleteTarget, setDeleteTarget] = useState<DeleteAgendaTarget | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  useEffect(() => {
+    const validIds = new Set(profesional.consultorios.map((c) => String(c.id)));
+    if (ubicacionKey !== 'DOMICILIO' && !validIds.has(ubicacionKey)) {
+      setUbicacionKey(
+        profesional.consultorios[0] ? String(profesional.consultorios[0].id) : 'DOMICILIO',
+      );
+    }
+  }, [profesional.consultorios, ubicacionKey]);
+
+  const ubicacionOptions = useMemo(
+    () => [
+      { value: 'DOMICILIO', label: 'Atención a domicilio (sin consultorio)' },
+      ...profesional.consultorios.map((c) => ({
+        value: String(c.id),
+        label: `${c.sedeNombre} · ${c.codigoNombre}`,
+      })),
+    ],
+    [profesional.consultorios],
+  );
+
+  const editUbicacionOptions = useMemo(() => {
+    if (
+      editHorario &&
+      editHorario.modalidad === 'PRESENCIAL' &&
+      editHorario.consultorioId != null &&
+      !profesional.consultorios.some((c) => c.id === editHorario.consultorioId)
+    ) {
+      return [
+        ...ubicacionOptions,
+        {
+          value: String(editHorario.consultorioId),
+          label: `${editHorario.sedeNombre ?? 'Sede'} · ${editHorario.consultorioCodigo ?? `#${editHorario.consultorioId}`} (no asignado actualmente)`,
+        },
+      ];
+    }
+    return ubicacionOptions;
+  }, [editHorario, profesional.consultorios, ubicacionOptions]);
 
   const cargar = useCallback(async () => {
     setLoading(true);
@@ -80,18 +129,34 @@ export function ProfesionalHorariosView({
     void cargar();
   }, [cargar]);
 
+  const buildHorarioPayload = (
+    dia: DiaSemana,
+    inicio: string,
+    fin: string,
+    key: string,
+    activo: boolean,
+  ) => {
+    const esDomicilio = key === 'DOMICILIO';
+    return {
+      diaSemana: dia,
+      horaInicio: inicio,
+      horaFin: fin,
+      modalidad: esDomicilio ? ('DOMICILIO' as const) : ('PRESENCIAL' as const),
+      consultorioId: esDomicilio ? null : Number(key),
+      activo,
+    };
+  };
+
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setSubmitting(true);
     setErrorBanner(null);
     setSuccessMsg(null);
     try {
-      await catalogoApi.registrarHorarioProfesional(profesional.id, {
-        diaSemana,
-        horaInicio,
-        horaFin,
-        activo: true,
-      });
+      await catalogoApi.registrarHorarioProfesional(
+        profesional.id,
+        buildHorarioPayload(diaSemana, horaInicio, horaFin, ubicacionKey, true),
+      );
       setSuccessMsg(
         `Bloque semanal ${DIA_SEMANA_LABELS[diaSemana]} (${horaInicio}–${horaFin}) guardado.`,
       );
@@ -138,12 +203,17 @@ export function ProfesionalHorariosView({
     setErrorBanner(null);
     setSuccessMsg(null);
     try {
-      await catalogoApi.actualizarHorarioProfesional(profesional.id, editHorario.id, {
-        diaSemana: editHorarioDia,
-        horaInicio: editHorarioInicio,
-        horaFin: editHorarioFin,
-        activo: editHorario.activo,
-      });
+      await catalogoApi.actualizarHorarioProfesional(
+        profesional.id,
+        editHorario.id,
+        buildHorarioPayload(
+          editHorarioDia,
+          editHorarioInicio,
+          editHorarioFin,
+          editUbicacionKey,
+          editHorario.activo,
+        ),
+      );
       setEditHorario(null);
       setSuccessMsg(
         `Bloque semanal actualizado a ${DIA_SEMANA_LABELS[editHorarioDia]} (${editHorarioInicio}–${editHorarioFin}).`,
@@ -207,20 +277,27 @@ export function ProfesionalHorariosView({
   const horarioColumns: Array<DataTableColumn<HorarioProfesionalResponseDTO>> = [
     {
       key: 'dia',
-      header: 'Día de la semana',
+      header: 'Día',
       render: (h) => <span className="font-medium text-ink">{DIA_SEMANA_LABELS[h.diaSemana]}</span>,
     },
     {
-      key: 'inicio',
-      header: 'Hora inicio',
+      key: 'franja',
+      header: 'Franja',
       mono: true,
-      render: (h) => formatTimeShort(h.horaInicio),
+      render: (h) => `${formatTimeShort(h.horaInicio)} – ${formatTimeShort(h.horaFin)}`,
     },
     {
-      key: 'fin',
-      header: 'Hora fin',
-      mono: true,
-      render: (h) => formatTimeShort(h.horaFin),
+      key: 'ubicacion',
+      header: 'Ubicación / Modalidad',
+      render: (h) =>
+        h.modalidad === 'DOMICILIO' ? (
+          <Badge variant="accent">A domicilio</Badge>
+        ) : (
+          <div>
+            <div className="font-medium text-ink">{h.sedeNombre ?? 'Sede'}</div>
+            <div className="text-caption text-muted">{h.consultorioCodigo ?? 'Consultorio'}</div>
+          </div>
+        ),
     },
     {
       key: 'activo',
@@ -247,6 +324,7 @@ export function ProfesionalHorariosView({
               setEditHorarioDia(h.diaSemana);
               setEditHorarioInicio(formatTimeShort(h.horaInicio));
               setEditHorarioFin(formatTimeShort(h.horaFin));
+              setEditUbicacionKey(toUbicacionKey(h));
             }}
           >
             Editar
@@ -339,6 +417,13 @@ export function ProfesionalHorariosView({
 
   return (
     <div className="space-y-6">
+      {profesional.consultorios.length === 0 && (
+        <AlertBanner variant="info" title="Sin consultorios físicos asignados">
+          Podés cargar horarios en modalidad <strong>Atención a domicilio</strong> o asignar sedes y
+          consultorios desde la pestaña <strong>Mi Perfil</strong>.
+        </AlertBanner>
+      )}
+
       {successMsg && (
         <AlertBanner variant="success" title="Plantilla actualizada" onDismiss={() => setSuccessMsg(null)}>
           {successMsg}
@@ -361,10 +446,10 @@ export function ProfesionalHorariosView({
 
       <Card
         title="Agregar horario habitual"
-        subtitle="Definí los días y horarios en los que atendés en tu consultorio asignado."
+        subtitle="Definí los días, horarios y la sede/consultorio o modalidad a domicilio en los que atendés."
       >
         <form
-          className="grid grid-cols-1 items-end gap-4 sm:grid-cols-4"
+          className="grid grid-cols-1 items-end gap-4 sm:grid-cols-2 lg:grid-cols-5"
           onSubmit={(e) => void handleSubmit(e)}
         >
           <Select
@@ -375,6 +460,12 @@ export function ProfesionalHorariosView({
               value: d,
               label: DIA_SEMANA_LABELS[d],
             }))}
+          />
+          <Select
+            label="Ubicación / Modalidad"
+            value={ubicacionKey}
+            onChange={(e) => setUbicacionKey(e.target.value)}
+            options={ubicacionOptions}
           />
           <Input
             label="Hora inicio"
@@ -458,6 +549,12 @@ export function ProfesionalHorariosView({
               value: d,
               label: DIA_SEMANA_LABELS[d],
             }))}
+          />
+          <Select
+            label="Ubicación / Modalidad"
+            value={editUbicacionKey}
+            onChange={(e) => setEditUbicacionKey(e.target.value)}
+            options={editUbicacionOptions}
           />
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Input

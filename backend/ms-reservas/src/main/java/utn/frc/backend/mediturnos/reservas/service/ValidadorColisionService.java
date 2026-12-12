@@ -32,9 +32,10 @@ public class ValidadorColisionService {
             throw new ColisionHorariaException("El profesional seleccionado ya cuenta con un turno reservado o confirmado en esa franja horaria.");
         }
 
-        // 2. Colisión de Consultorio Fijo Compartido (N:1)
-        if (turnoRepository.existeColisionConsultorio(consultorioId, fecha, horaInicio, horaFin, turnoExcluidoId)) {
-            throw new ColisionHorariaException("El consultorio asignado (fijo compartido) se encuentra ocupado por otro turno en esa franja horaria.");
+        // 2. Colisión de Consultorio Fijo Compartido (N:1) — aplica solo en modalidad PRESENCIAL
+        if (consultorioId != null
+                && turnoRepository.existeColisionConsultorio(consultorioId, fecha, horaInicio, horaFin, turnoExcluidoId)) {
+            throw new ColisionHorariaException("El consultorio asignado se encuentra ocupado por otro turno en esa franja horaria.");
         }
 
         // 3. Colisión de Equipamientos Diagnóstico (N:N)

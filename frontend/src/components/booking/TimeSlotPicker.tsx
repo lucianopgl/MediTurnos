@@ -1,5 +1,6 @@
 import { Clock } from 'lucide-react';
 import { cn } from '@/lib/cn';
+import type { ModalidadAtencion } from '@/types/api';
 
 export type TimeSlotStatus = 'available' | 'busy' | 'blocked';
 
@@ -8,6 +9,12 @@ export interface TimeSlotItem {
   horaFin?: string;
   status: TimeSlotStatus;
   reason?: string;
+  modalidad?: ModalidadAtencion;
+  sedeId?: number | null;
+  sedeNombre?: string | null;
+  consultorioId?: number | null;
+  consultorioCodigo?: string | null;
+  locationTag?: string;
 }
 
 export interface TimeSlotPickerProps {
@@ -97,8 +104,20 @@ export function TimeSlotPicker({
                   <span className={cn('font-mono-tabular', isBusy && 'line-through')}>
                     {slot.horaInicio}
                   </span>
-                  {isBusy && <span className="text-[11px] leading-tight">Ocupado</span>}
-                  {isBlocked && <span className="text-[11px] leading-tight">Bloqueado</span>}
+                  {isBusy ? (
+                    <span className="text-[11px] leading-tight">Ocupado</span>
+                  ) : isBlocked ? (
+                    <span className="text-[11px] leading-tight">Bloqueado</span>
+                  ) : slot.locationTag ? (
+                    <span
+                      className={cn(
+                        'max-w-full truncate text-[11px] leading-tight',
+                        isSelected ? 'text-brand-accent' : 'text-muted',
+                      )}
+                    >
+                      {slot.locationTag}
+                    </span>
+                  ) : null}
                 </button>
               );
             })}

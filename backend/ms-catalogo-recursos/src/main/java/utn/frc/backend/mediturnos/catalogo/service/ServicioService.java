@@ -94,11 +94,12 @@ public class ServicioService {
         if (!nuevosEquipamientos.isEmpty()) {
             Long sedeEquiposId = nuevosEquipamientos.iterator().next().getSede().getId();
             for (Profesional profesional : profesionales) {
-                if (!sedeEquiposId.equals(profesional.getConsultorioFijo().getSede().getId())) {
+                boolean tieneConsultorioEnSede = profesional.getConsultoriosAsignados().stream()
+                        .anyMatch(c -> sedeEquiposId.equals(c.getSede().getId()));
+                if (!tieneConsultorioEnSede) {
                     throw new CoherenciaSedeException("Incoherencia física de sede: el servicio está habilitado para el profesional '"
                             + profesional.getNombre() + " " + profesional.getApellido()
-                            + "' en la sede id=" + profesional.getConsultorioFijo().getSede().getId()
-                            + ", pero los equipamientos pertenecen a la sede id=" + sedeEquiposId);
+                            + "', quien no posee consultorios asignados en la sede id=" + sedeEquiposId);
                 }
             }
         }

@@ -32,6 +32,7 @@ public class PacienteService {
         String nombreNorm = request.getNombre().trim();
         String apellidoNorm = request.getApellido().trim();
         String telefonoNorm = request.getTelefonoWhatsapp().trim();
+        String direccionNorm = normalizarDireccion(request.getDireccion());
 
         validarUnicidadDniYEmail(dniNorm, emailNorm);
 
@@ -44,7 +45,7 @@ public class PacienteService {
                 .roleName("ROL_PACIENTE")
                 .build());
 
-        Paciente paciente = construirPaciente(keycloakSub, dniNorm, nombreNorm, apellidoNorm, emailNorm, telefonoNorm);
+        Paciente paciente = construirPaciente(keycloakSub, dniNorm, nombreNorm, apellidoNorm, emailNorm, telefonoNorm, direccionNorm);
         try {
             Paciente guardado = pacienteRepository.saveAndFlush(paciente);
             return mapToDTO(guardado);
@@ -78,7 +79,8 @@ public class PacienteService {
                 request.getNombre().trim(),
                 request.getApellido().trim(),
                 emailNorm,
-                request.getTelefonoWhatsapp().trim()
+                request.getTelefonoWhatsapp().trim(),
+                normalizarDireccion(request.getDireccion())
         );
 
         Paciente guardado = pacienteRepository.save(paciente);
@@ -89,6 +91,9 @@ public class PacienteService {
     public PacienteResponseDTO actualizarMiPerfil(PacientePerfilUpdateRequestDTO request) {
         Paciente paciente = obtenerEntidadAutenticada();
         paciente.setTelefonoWhatsapp(request.getTelefonoWhatsapp().trim());
+        if (request.getDireccion() != null) {
+            paciente.setDireccion(normalizarDireccion(request.getDireccion()));
+        }
         Paciente guardado = pacienteRepository.save(paciente);
         return mapToDTO(guardado);
     }
@@ -102,8 +107,13 @@ public class PacienteService {
         }
     }
 
+    private String normalizarDireccion(String raw) {
+        return (raw != null && !raw.isBlank()) ? raw.trim() : null;
+    }
+
     private Paciente construirPaciente(String keycloakSub, String dniNorm, String nombreNorm,
-                                       String apellidoNorm, String emailNorm, String telefonoNorm) {
+                                       String apellidoNorm, String emailNorm, String telefonoNorm,
+                                       String direccionNorm) {
         return Paciente.builder()
                 .keycloakSub(keycloakSub)
                 .dni(dniNorm)
@@ -111,6 +121,7 @@ public class PacienteService {
                 .apellido(apellidoNorm)
                 .email(emailNorm)
                 .telefonoWhatsapp(telefonoNorm)
+                .direccion(direccionNorm)
                 .cantidadPenalizaciones(0)
                 .activo(true)
                 .build();
@@ -169,6 +180,7 @@ public class PacienteService {
                 .apellido(p.getApellido())
                 .email(p.getEmail())
                 .telefonoWhatsapp(p.getTelefonoWhatsapp())
+                .direccion(p.getDireccion())
                 .cantidadPenalizaciones(p.getCantidadPenalizaciones())
                 .activo(p.getActivo())
                 .fechaAlta(p.getFechaAlta())

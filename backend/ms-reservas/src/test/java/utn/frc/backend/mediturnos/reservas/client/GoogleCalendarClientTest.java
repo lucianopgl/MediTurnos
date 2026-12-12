@@ -10,6 +10,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.RestClient;
+import utn.frc.backend.mediturnos.common.enums.ModalidadAtencion;
 import utn.frc.backend.mediturnos.reservas.entity.Paciente;
 import utn.frc.backend.mediturnos.reservas.entity.Turno;
 
@@ -139,6 +140,26 @@ class GoogleCalendarClientTest {
                 .andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
 
         client.crearOActualizarEvento(turno, paciente, "dr.gonzalez@mediturnos.com.ar", "Carlos González", "Reserva");
+
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("DOMICILIO: incluye location con la dirección de visita en el evento de Google Calendar")
+    void incluirLocationEnTurnoDomicilio() {
+        turno.setModalidad(ModalidadAtencion.DOMICILIO);
+        turno.setDireccionDomicilio("Av. Colón 1280");
+
+        server.expect(once(), requestTo(TOKEN_URL)).andRespond(withSuccess(TOKEN_JSON, MediaType.APPLICATION_JSON));
+        server.expect(once(), requestTo(EVENTS_URL + "/mediturnos42?sendUpdates=all"))
+                .andExpect(method(HttpMethod.PUT))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND));
+        server.expect(once(), requestTo(EVENTS_URL + "?sendUpdates=all"))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(jsonPath("$.location").value("Atención a domicilio: Av. Colón 1280"))
+                .andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
+
+        client.crearOActualizarEvento(turno, paciente, "Reserva domiciliaria");
 
         server.verify();
     }
