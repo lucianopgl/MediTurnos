@@ -1,4 +1,4 @@
-import { Plus, Power, Search, Settings2, X } from 'lucide-react';
+import { Pencil, Plus, Power, Search, Settings2, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { catalogoApi } from '@/api/catalogoApi';
 import { formatApiError } from '@/api/httpClient';
@@ -34,6 +34,13 @@ type CatalogoTab =
 
 type EstadoCatalogoFilter = 'todos' | 'activo' | 'inactivo';
 
+interface DeleteTarget {
+  tipo: CatalogoTab;
+  id: number;
+  label: string;
+  detalleCascada: string;
+}
+
 export function AdminCatalogoView() {
   const [tab, setTab] = useState<CatalogoTab>('sedes');
   const [searchQuery, setSearchQuery] = useState('');
@@ -52,9 +59,14 @@ export function AdminCatalogoView() {
   const [errorBanner, setErrorBanner] = useState<ReturnType<typeof formatApiError> | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  // Modales de creación
-  const [createOpen, setCreateOpen] = useState(false);
+  // Modal unificado de creación / edición
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingId, setEditingId] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
+
+  // Modal confirmación baja física (Fase 2)
+  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   // Sede form
   const [sedeNombre, setSedeNombre] = useState('');
@@ -147,6 +159,7 @@ export function AdminCatalogoView() {
     setSedeFilter('');
     setEspecialidadFilter('');
     setEstadoFilter('todos');
+    setErrorBanner(null);
   };
 
   const clearFilters = () => {
@@ -159,6 +172,113 @@ export function AdminCatalogoView() {
   const hasActiveFilters = Boolean(
     searchQuery.trim() || sedeFilter || especialidadFilter || estadoFilter !== 'todos',
   );
+
+  const openCreateModal = () => {
+    setErrorBanner(null);
+    setSuccessMsg(null);
+    setEditingId(null);
+
+    if (tab === 'sedes') {
+      setSedeNombre('');
+      setSedeDireccion('');
+      setSedeTelefono('');
+    } else if (tab === 'consultorios') {
+      setConsSedeId(sedes[0] ? String(sedes[0].id) : '');
+      setConsCodigo('');
+    } else if (tab === 'equipamientos') {
+      setEqSedeId(sedes[0] ? String(sedes[0].id) : '');
+      setEqNombre('');
+      setEqCodigo('');
+    } else if (tab === 'especialidades') {
+      setEspNombre('');
+      setEspDesc('');
+    } else if (tab === 'servicios') {
+      setServEspId(especialidades[0] ? String(especialidades[0].id) : '');
+      setServNombre('');
+      setServDesc('');
+      setServDuracion('30');
+      setServCosto('15000');
+      setServEqIds([]);
+    } else if (tab === 'profesionales') {
+      setProfUsername('');
+      setProfPassword('');
+      setProfEspId(especialidades[0] ? String(especialidades[0].id) : '');
+      setProfConsId(consultorios[0] ? String(consultorios[0].id) : '');
+      setProfMatricula('');
+      setProfNombre('');
+      setProfApellido('');
+      setProfEmail('');
+      setProfTelefono('');
+      setProfServIds([]);
+    }
+    setFormOpen(true);
+  };
+
+  const openEditSede = (s: SedeResponseDTO) => {
+    setErrorBanner(null);
+    setSuccessMsg(null);
+    setEditingId(s.id);
+    setSedeNombre(s.nombre);
+    setSedeDireccion(s.direccion);
+    setSedeTelefono(s.telefono ?? '');
+    setFormOpen(true);
+  };
+
+  const openEditConsultorio = (c: ConsultorioResponseDTO) => {
+    setErrorBanner(null);
+    setSuccessMsg(null);
+    setEditingId(c.id);
+    setConsSedeId(String(c.sedeId));
+    setConsCodigo(c.codigoNombre);
+    setFormOpen(true);
+  };
+
+  const openEditEquipamiento = (eq: EquipamientoResponseDTO) => {
+    setErrorBanner(null);
+    setSuccessMsg(null);
+    setEditingId(eq.id);
+    setEqSedeId(String(eq.sedeId));
+    setEqNombre(eq.nombre);
+    setEqCodigo(eq.codigoInventario);
+    setFormOpen(true);
+  };
+
+  const openEditEspecialidad = (esp: EspecialidadResponseDTO) => {
+    setErrorBanner(null);
+    setSuccessMsg(null);
+    setEditingId(esp.id);
+    setEspNombre(esp.nombre);
+    setEspDesc(esp.descripcion ?? '');
+    setFormOpen(true);
+  };
+
+  const openEditServicio = (s: ServicioResponseDTO) => {
+    setErrorBanner(null);
+    setSuccessMsg(null);
+    setEditingId(s.id);
+    setServEspId(String(s.especialidadId));
+    setServNombre(s.nombre);
+    setServDesc(s.descripcion ?? '');
+    setServDuracion(String(s.duracionMinutos));
+    setServCosto(String(s.costo));
+    setServEqIds(s.equipamientosRequeridos.map((e) => e.id));
+    setFormOpen(true);
+  };
+
+  const openEditProfesional = (p: ProfesionalResponseDTO) => {
+    setErrorBanner(null);
+    setSuccessMsg(null);
+    setEditingId(p.id);
+    setProfEspId(String(p.especialidadId));
+    setProfConsId(String(p.consultorioFijoId));
+    setProfMatricula(p.matricula);
+    setProfNombre(p.nombre);
+    setProfApellido(p.apellido);
+    setProfEmail(p.email);
+    setProfTelefono(p.telefonoWhatsapp ?? '');
+    setProfServIds(p.serviciosHabilitadosIds);
+    setFormOpen(true);
+  };
 
   const filteredSedes = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -264,133 +384,221 @@ export function AdminCatalogoView() {
     });
   }, [profesionales, searchQuery, sedeFilter, especialidadFilter, estadoFilter]);
 
-  const toggleOperativoConsultorio = async (c: ConsultorioResponseDTO) => {
-    setTogglingId(`cons-${c.id}`);
+  const runToggle = async (key: string, action: () => Promise<string>) => {
+    setTogglingId(key);
     setErrorBanner(null);
+    setSuccessMsg(null);
     try {
+      const msg = await action();
+      setSuccessMsg(msg);
+    } catch (err) {
+      setErrorBanner(formatApiError(err));
+    } finally {
+      setTogglingId(null);
+    }
+  };
+
+  const toggleEstadoSede = (s: SedeResponseDTO) =>
+    runToggle(`sede-${s.id}`, async () => {
+      const updated = await catalogoApi.actualizarEstadoSede(s.id, { activo: !s.activa });
+      setSedes((prev) => prev.map((x) => (x.id === s.id ? updated : x)));
+      return `Sede ${updated.nombre} marcada como ${updated.activa ? 'Activa' : 'Inactiva (baja lógica)'}.`;
+    });
+
+  const toggleOperativoConsultorio = (c: ConsultorioResponseDTO) =>
+    runToggle(`cons-${c.id}`, async () => {
       const updated = await catalogoApi.actualizarEstadoConsultorio(c.id, {
         operativo: !c.operativo,
       });
       setConsultorios((prev) => prev.map((x) => (x.id === c.id ? updated : x)));
-      setSuccessMsg(
-        `Consultorio ${updated.codigoNombre} marcado como ${updated.operativo ? 'Operativo' : 'En mantenimiento'}.`,
-      );
-    } catch (err) {
-      setErrorBanner(formatApiError(err));
-    } finally {
-      setTogglingId(null);
-    }
-  };
+      return `Consultorio ${updated.codigoNombre} marcado como ${updated.operativo ? 'Operativo' : 'En mantenimiento'}.`;
+    });
 
-  const toggleOperativoEquipamiento = async (eq: EquipamientoResponseDTO) => {
-    setTogglingId(`eq-${eq.id}`);
-    setErrorBanner(null);
-    try {
+  const toggleOperativoEquipamiento = (eq: EquipamientoResponseDTO) =>
+    runToggle(`eq-${eq.id}`, async () => {
       const updated = await catalogoApi.actualizarEstadoEquipamiento(eq.id, {
         operativo: !eq.operativo,
       });
       setEquipamientos((prev) => prev.map((x) => (x.id === eq.id ? updated : x)));
-      setSuccessMsg(
-        `Equipamiento ${updated.nombre} marcado como ${updated.operativo ? 'Operativo' : 'En mantenimiento'}.`,
-      );
-    } catch (err) {
-      setErrorBanner(formatApiError(err));
-    } finally {
-      setTogglingId(null);
-    }
-  };
+      return `Equipamiento ${updated.nombre} marcado como ${updated.operativo ? 'Operativo' : 'En mantenimiento'}.`;
+    });
 
-  const handleCreateSubmit = async (e: FormEvent<HTMLFormElement>) => {
+  const toggleEstadoEspecialidad = (esp: EspecialidadResponseDTO) =>
+    runToggle(`esp-${esp.id}`, async () => {
+      const updated = await catalogoApi.actualizarEstadoEspecialidad(esp.id, {
+        activo: !esp.activa,
+      });
+      setEspecialidades((prev) => prev.map((x) => (x.id === esp.id ? updated : x)));
+      return `Especialidad ${updated.nombre} marcada como ${updated.activa ? 'Activa' : 'Inactiva (baja lógica)'}.`;
+    });
+
+  const toggleEstadoServicio = (srv: ServicioResponseDTO) =>
+    runToggle(`srv-${srv.id}`, async () => {
+      const updated = await catalogoApi.actualizarEstadoServicio(srv.id, {
+        activo: !srv.activo,
+      });
+      setServicios((prev) => prev.map((x) => (x.id === srv.id ? updated : x)));
+      return `Servicio ${updated.nombre} marcado como ${updated.activo ? 'Activo' : 'Inactivo (baja lógica)'}.`;
+    });
+
+  const toggleEstadoProfesional = (p: ProfesionalResponseDTO) =>
+    runToggle(`prof-${p.id}`, async () => {
+      const updated = await catalogoApi.actualizarEstadoProfesional(p.id, {
+        activo: !p.activo,
+      });
+      setProfesionales((prev) => prev.map((x) => (x.id === p.id ? updated : x)));
+      return `Profesional ${updated.nombre} ${updated.apellido} ${updated.activo ? 'reactivado' : 'dado de baja lógica'} (estado de acceso sincronizado).`;
+    });
+
+  const handleFormSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setSaving(true);
     setErrorBanner(null);
     setSuccessMsg(null);
     try {
+      const esEdicion = editingId !== null;
       if (tab === 'sedes') {
-        await catalogoApi.crearSede({
+        const payload = {
           nombre: sedeNombre.trim(),
           direccion: sedeDireccion.trim(),
           telefono: sedeTelefono.trim() || undefined,
-          activa: true,
-        });
-        setSedeNombre('');
-        setSedeDireccion('');
-        setSedeTelefono('');
-        setSuccessMsg('Sede registrada correctamente.');
+          ...(esEdicion ? {} : { activa: true }),
+        };
+        if (esEdicion) {
+          await catalogoApi.actualizarSede(editingId, payload);
+          setSuccessMsg('Sede actualizada correctamente.');
+        } else {
+          await catalogoApi.crearSede(payload);
+          setSuccessMsg('Sede registrada correctamente.');
+        }
       } else if (tab === 'consultorios') {
-        await catalogoApi.crearConsultorio({
+        const payload = {
           sedeId: Number(consSedeId),
           codigoNombre: consCodigo.trim(),
-          operativo: true,
-        });
-        setConsCodigo('');
-        setSuccessMsg('Consultorio registrado correctamente.');
+          ...(esEdicion ? {} : { operativo: true }),
+        };
+        if (esEdicion) {
+          await catalogoApi.actualizarConsultorio(editingId, payload);
+          setSuccessMsg('Consultorio actualizado correctamente.');
+        } else {
+          await catalogoApi.crearConsultorio(payload);
+          setSuccessMsg('Consultorio registrado correctamente.');
+        }
       } else if (tab === 'equipamientos') {
-        await catalogoApi.crearEquipamiento({
+        const payload = {
           sedeId: Number(eqSedeId),
           nombre: eqNombre.trim(),
           codigoInventario: eqCodigo.trim(),
-          operativo: true,
-        });
-        setEqNombre('');
-        setEqCodigo('');
-        setSuccessMsg('Equipamiento registrado correctamente.');
+          ...(esEdicion ? {} : { operativo: true }),
+        };
+        if (esEdicion) {
+          await catalogoApi.actualizarEquipamiento(editingId, payload);
+          setSuccessMsg('Equipamiento actualizado correctamente.');
+        } else {
+          await catalogoApi.crearEquipamiento(payload);
+          setSuccessMsg('Equipamiento registrado correctamente.');
+        }
       } else if (tab === 'especialidades') {
-        await catalogoApi.crearEspecialidad({
+        const payload = {
           nombre: espNombre.trim(),
           descripcion: espDesc.trim() || undefined,
-          activa: true,
-        });
-        setEspNombre('');
-        setEspDesc('');
-        setSuccessMsg('Especialidad creada correctamente.');
+          ...(esEdicion ? {} : { activa: true }),
+        };
+        if (esEdicion) {
+          await catalogoApi.actualizarEspecialidad(editingId, payload);
+          setSuccessMsg('Especialidad actualizada correctamente.');
+        } else {
+          await catalogoApi.crearEspecialidad(payload);
+          setSuccessMsg('Especialidad creada correctamente.');
+        }
       } else if (tab === 'servicios') {
-        await catalogoApi.crearServicio({
+        const payload = {
           especialidadId: Number(servEspId),
           nombre: servNombre.trim(),
           descripcion: servDesc.trim() || undefined,
           duracionMinutos: Number(servDuracion),
           costo: Number(servCosto),
-          activo: true,
+          ...(esEdicion ? {} : { activo: true }),
           equipamientosIds: servEqIds,
-        });
-        setServNombre('');
-        setServDesc('');
-        setServEqIds([]);
-        setSuccessMsg('Servicio médico configurado correctamente.');
+        };
+        if (esEdicion) {
+          await catalogoApi.actualizarServicio(editingId, payload);
+          setSuccessMsg('Servicio médico actualizado correctamente.');
+        } else {
+          await catalogoApi.crearServicio(payload);
+          setSuccessMsg('Servicio médico configurado correctamente.');
+        }
       } else if (tab === 'profesionales') {
-        await catalogoApi.crearProfesional({
-          username: profUsername.trim() || undefined,
-          password: profPassword,
-          especialidadId: Number(profEspId),
-          consultorioFijoId: Number(profConsId),
-          matricula: profMatricula.trim(),
-          nombre: profNombre.trim(),
-          apellido: profApellido.trim(),
-          email: profEmail.trim(),
-          telefonoWhatsapp: profTelefono.trim() || undefined,
-          activo: true,
-          serviciosIds: profServIds,
-        });
-        setProfUsername('');
-        setProfPassword('');
-        setProfMatricula('');
-        setProfNombre('');
-        setProfApellido('');
-        setProfEmail('');
-        setProfTelefono('');
-        setProfServIds([]);
-        setSuccessMsg(
-          'Profesional registrado con cuenta de acceso habilitada y vinculado a su consultorio fijo.',
-        );
+        if (esEdicion) {
+          await catalogoApi.actualizarProfesional(editingId, {
+            especialidadId: Number(profEspId),
+            consultorioFijoId: Number(profConsId),
+            matricula: profMatricula.trim(),
+            nombre: profNombre.trim(),
+            apellido: profApellido.trim(),
+            email: profEmail.trim(),
+            telefonoWhatsapp: profTelefono.trim() || undefined,
+            serviciosIds: profServIds,
+          });
+          setSuccessMsg('Datos del profesional actualizados correctamente.');
+        } else {
+          await catalogoApi.crearProfesional({
+            username: profUsername.trim() || undefined,
+            password: profPassword,
+            especialidadId: Number(profEspId),
+            consultorioFijoId: Number(profConsId),
+            matricula: profMatricula.trim(),
+            nombre: profNombre.trim(),
+            apellido: profApellido.trim(),
+            email: profEmail.trim(),
+            telefonoWhatsapp: profTelefono.trim() || undefined,
+            activo: true,
+            serviciosIds: profServIds,
+          });
+          setSuccessMsg(
+            'Profesional registrado con cuenta de acceso habilitada y vinculado a su consultorio fijo.',
+          );
+        }
       }
 
-      setCreateOpen(false);
+      setFormOpen(false);
+      setEditingId(null);
       await cargarTodo();
     } catch (err) {
       setErrorBanner(formatApiError(err));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    setErrorBanner(null);
+    setSuccessMsg(null);
+    try {
+      if (deleteTarget.tipo === 'sedes') {
+        await catalogoApi.eliminarSede(deleteTarget.id);
+      } else if (deleteTarget.tipo === 'consultorios') {
+        await catalogoApi.eliminarConsultorio(deleteTarget.id);
+      } else if (deleteTarget.tipo === 'equipamientos') {
+        await catalogoApi.eliminarEquipamiento(deleteTarget.id);
+      } else if (deleteTarget.tipo === 'especialidades') {
+        await catalogoApi.eliminarEspecialidad(deleteTarget.id);
+      } else if (deleteTarget.tipo === 'servicios') {
+        await catalogoApi.eliminarServicio(deleteTarget.id);
+      } else if (deleteTarget.tipo === 'profesionales') {
+        await catalogoApi.eliminarProfesional(deleteTarget.id);
+      }
+      const deletedLabel = deleteTarget.label;
+      setDeleteTarget(null);
+      await cargarTodo();
+      setSuccessMsg(`${deletedLabel} eliminado físicamente del catálogo.`);
+    } catch (err) {
+      setDeleteTarget(null);
+      setErrorBanner(formatApiError(err));
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -431,6 +639,51 @@ export function AdminCatalogoView() {
         </span>
       ),
     },
+    {
+      key: 'acc',
+      header: 'Acciones',
+      align: 'right',
+      render: (s) => (
+        <div className="flex flex-wrap justify-end gap-1.5">
+          <Button
+            variant="secondary"
+            size="sm"
+            leftIcon={<Pencil className="h-3.5 w-3.5" />}
+            onClick={() => openEditSede(s)}
+          >
+            Editar
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={togglingId === `sede-${s.id}`}
+            leftIcon={<Power className="h-3.5 w-3.5" />}
+            onClick={() => void toggleEstadoSede(s)}
+          >
+            {s.activa ? 'Dar de baja' : 'Reactivar'}
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={s.activa}
+            title={s.activa ? 'Primero realizá la baja lógica para habilitar la eliminación física' : 'Eliminar físicamente'}
+            leftIcon={<Trash2 className="h-3.5 w-3.5" />}
+            onClick={() => {
+              setErrorBanner(null);
+              setDeleteTarget({
+                tipo: 'sedes',
+                id: s.id,
+                label: `Sede "${s.nombre}"`,
+                detalleCascada:
+                  'Se eliminarán en cascada los consultorios y equipamientos de esta sede si no tiene profesionales ni servicios activos vinculados.',
+              });
+            }}
+          >
+            Eliminar
+          </Button>
+        </div>
+      ),
+    },
   ];
 
   const consultorioColumns: Array<DataTableColumn<ConsultorioResponseDTO>> = [
@@ -448,18 +701,47 @@ export function AdminCatalogoView() {
     },
     {
       key: 'acc',
-      header: 'Acción',
+      header: 'Acciones',
       align: 'right',
       render: (c) => (
-        <Button
-          variant="secondary"
-          size="sm"
-          loading={togglingId === `cons-${c.id}`}
-          leftIcon={<Power className="h-3.5 w-3.5" />}
-          onClick={() => void toggleOperativoConsultorio(c)}
-        >
-          {c.operativo ? 'Poner en mantenimiento' : 'Habilitar'}
-        </Button>
+        <div className="flex flex-wrap justify-end gap-1.5">
+          <Button
+            variant="secondary"
+            size="sm"
+            leftIcon={<Pencil className="h-3.5 w-3.5" />}
+            onClick={() => openEditConsultorio(c)}
+          >
+            Editar
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={togglingId === `cons-${c.id}`}
+            leftIcon={<Power className="h-3.5 w-3.5" />}
+            onClick={() => void toggleOperativoConsultorio(c)}
+          >
+            {c.operativo ? 'Mantenimiento' : 'Habilitar'}
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={c.operativo}
+            title={c.operativo ? 'Primero realizá la baja lógica (Mantenimiento) para habilitar la eliminación física' : 'Eliminar físicamente'}
+            leftIcon={<Trash2 className="h-3.5 w-3.5" />}
+            onClick={() => {
+              setErrorBanner(null);
+              setDeleteTarget({
+                tipo: 'consultorios',
+                id: c.id,
+                label: `Consultorio "${c.codigoNombre}"`,
+                detalleCascada:
+                  'Solo se permite eliminar si no tiene profesionales asignados como consultorio fijo.',
+              });
+            }}
+          >
+            Eliminar
+          </Button>
+        </div>
       ),
     },
   ];
@@ -479,18 +761,47 @@ export function AdminCatalogoView() {
     },
     {
       key: 'acc',
-      header: 'Acción',
+      header: 'Acciones',
       align: 'right',
       render: (e) => (
-        <Button
-          variant="secondary"
-          size="sm"
-          loading={togglingId === `eq-${e.id}`}
-          leftIcon={<Power className="h-3.5 w-3.5" />}
-          onClick={() => void toggleOperativoEquipamiento(e)}
-        >
-          {e.operativo ? 'Mantenimiento' : 'Habilitar'}
-        </Button>
+        <div className="flex flex-wrap justify-end gap-1.5">
+          <Button
+            variant="secondary"
+            size="sm"
+            leftIcon={<Pencil className="h-3.5 w-3.5" />}
+            onClick={() => openEditEquipamiento(e)}
+          >
+            Editar
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={togglingId === `eq-${e.id}`}
+            leftIcon={<Power className="h-3.5 w-3.5" />}
+            onClick={() => void toggleOperativoEquipamiento(e)}
+          >
+            {e.operativo ? 'Mantenimiento' : 'Habilitar'}
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={e.operativo}
+            title={e.operativo ? 'Primero realizá la baja lógica (Mantenimiento) para habilitar la eliminación física' : 'Eliminar físicamente'}
+            leftIcon={<Trash2 className="h-3.5 w-3.5" />}
+            onClick={() => {
+              setErrorBanner(null);
+              setDeleteTarget({
+                tipo: 'equipamientos',
+                id: e.id,
+                label: `Equipamiento "${e.nombre}"`,
+                detalleCascada:
+                  'Si ningún servicio activo lo requiere, se desvinculará de servicios inactivos y se eliminará del inventario.',
+              });
+            }}
+          >
+            Eliminar
+          </Button>
+        </div>
       ),
     },
   ];
@@ -502,7 +813,56 @@ export function AdminCatalogoView() {
     {
       key: 'act',
       header: 'Estado',
-      render: (e) => <Badge variant={e.activa ? 'accent' : 'neutral'}>{e.activa ? 'Activa' : 'Inactiva'}</Badge>,
+      render: (e) => (
+        <span className={e.activa ? 'rounded-pill bg-success-soft px-3 py-1 text-caption text-success-ink' : 'rounded-pill bg-error-soft px-3 py-1 text-caption text-error-ink'}>
+          {e.activa ? 'Activa' : 'Inactiva'}
+        </span>
+      ),
+    },
+    {
+      key: 'acc',
+      header: 'Acciones',
+      align: 'right',
+      render: (e) => (
+        <div className="flex flex-wrap justify-end gap-1.5">
+          <Button
+            variant="secondary"
+            size="sm"
+            leftIcon={<Pencil className="h-3.5 w-3.5" />}
+            onClick={() => openEditEspecialidad(e)}
+          >
+            Editar
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={togglingId === `esp-${e.id}`}
+            leftIcon={<Power className="h-3.5 w-3.5" />}
+            onClick={() => void toggleEstadoEspecialidad(e)}
+          >
+            {e.activa ? 'Dar de baja' : 'Reactivar'}
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={e.activa}
+            title={e.activa ? 'Primero realizá la baja lógica para habilitar la eliminación física' : 'Eliminar físicamente'}
+            leftIcon={<Trash2 className="h-3.5 w-3.5" />}
+            onClick={() => {
+              setErrorBanner(null);
+              setDeleteTarget({
+                tipo: 'especialidades',
+                id: e.id,
+                label: `Especialidad "${e.nombre}"`,
+                detalleCascada:
+                  'Se eliminarán en cascada los servicios de esta especialidad si no tiene profesionales asociados.',
+              });
+            }}
+          >
+            Eliminar
+          </Button>
+        </div>
+      ),
     },
   ];
 
@@ -526,6 +886,60 @@ export function AdminCatalogoView() {
             ))}
           </div>
         ),
+    },
+    {
+      key: 'estado',
+      header: 'Estado',
+      render: (s) => (
+        <span className={s.activo ? 'rounded-pill bg-success-soft px-3 py-1 text-caption text-success-ink' : 'rounded-pill bg-error-soft px-3 py-1 text-caption text-error-ink'}>
+          {s.activo ? 'Activo' : 'Inactivo'}
+        </span>
+      ),
+    },
+    {
+      key: 'acc',
+      header: 'Acciones',
+      align: 'right',
+      render: (s) => (
+        <div className="flex flex-wrap justify-end gap-1.5">
+          <Button
+            variant="secondary"
+            size="sm"
+            leftIcon={<Pencil className="h-3.5 w-3.5" />}
+            onClick={() => openEditServicio(s)}
+          >
+            Editar
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={togglingId === `srv-${s.id}`}
+            leftIcon={<Power className="h-3.5 w-3.5" />}
+            onClick={() => void toggleEstadoServicio(s)}
+          >
+            {s.activo ? 'Dar de baja' : 'Reactivar'}
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={s.activo}
+            title={s.activo ? 'Primero realizá la baja lógica para habilitar la eliminación física' : 'Eliminar físicamente'}
+            leftIcon={<Trash2 className="h-3.5 w-3.5" />}
+            onClick={() => {
+              setErrorBanner(null);
+              setDeleteTarget({
+                tipo: 'servicios',
+                id: s.id,
+                label: `Servicio "${s.nombre}"`,
+                detalleCascada:
+                  'Se desvinculará de profesionales y equipamientos requeridos y se eliminará del catálogo.',
+              });
+            }}
+          >
+            Eliminar
+          </Button>
+        </div>
+      ),
     },
   ];
 
@@ -566,32 +980,89 @@ export function AdminCatalogoView() {
       ),
     },
     {
+      key: 'estado',
+      header: 'Estado',
+      render: (p) => (
+        <span className={p.activo ? 'rounded-pill bg-success-soft px-3 py-1 text-caption text-success-ink' : 'rounded-pill bg-error-soft px-3 py-1 text-caption text-error-ink'}>
+          {p.activo ? 'Activo' : 'Inactivo'}
+        </span>
+      ),
+    },
+    {
       key: 'acc',
-      header: 'Acción',
+      header: 'Acciones',
       align: 'right',
       render: (p) => (
-        <Button
-          variant="secondary"
-          size="sm"
-          leftIcon={<Settings2 className="h-3.5 w-3.5" />}
-          onClick={() => {
-            setEditProf(p);
-            setEditProfServicios(p.serviciosHabilitadosIds);
-          }}
-        >
-          Servicios
-        </Button>
+        <div className="flex flex-wrap justify-end gap-1.5">
+          <Button
+            variant="secondary"
+            size="sm"
+            leftIcon={<Pencil className="h-3.5 w-3.5" />}
+            onClick={() => openEditProfesional(p)}
+          >
+            Editar
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            leftIcon={<Settings2 className="h-3.5 w-3.5" />}
+            onClick={() => {
+              setErrorBanner(null);
+              setEditProf(p);
+              setEditProfServicios(p.serviciosHabilitadosIds);
+            }}
+          >
+            Servicios
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={togglingId === `prof-${p.id}`}
+            leftIcon={<Power className="h-3.5 w-3.5" />}
+            onClick={() => void toggleEstadoProfesional(p)}
+          >
+            {p.activo ? 'Dar de baja' : 'Reactivar'}
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={p.activo}
+            title={p.activo ? 'Primero realizá la baja lógica para habilitar la eliminación física' : 'Eliminar físicamente'}
+            leftIcon={<Trash2 className="h-3.5 w-3.5" />}
+            onClick={() => {
+              setErrorBanner(null);
+              setDeleteTarget({
+                tipo: 'profesionales',
+                id: p.id,
+                label: `Profesional "${p.nombre} ${p.apellido}"`,
+                detalleCascada:
+                  'Se eliminarán sus horarios semanales, bloqueos puntuales, servicios habilitados y su cuenta de acceso en Keycloak.',
+              });
+            }}
+          >
+            Eliminar
+          </Button>
+        </div>
       ),
     },
   ];
 
-  const tabTitles: Record<CatalogoTab, string> = {
+  const tabCreateTitles: Record<CatalogoTab, string> = {
     sedes: 'Nueva sede física',
     consultorios: 'Nuevo consultorio físico',
     equipamientos: 'Nuevo equipamiento de diagnóstico',
     especialidades: 'Nueva especialidad médica',
     servicios: 'Nuevo servicio médico',
     profesionales: 'Nuevo profesional',
+  };
+
+  const tabEditTitles: Record<CatalogoTab, string> = {
+    sedes: 'Editar sede física',
+    consultorios: 'Editar consultorio físico',
+    equipamientos: 'Editar equipamiento de diagnóstico',
+    especialidades: 'Editar especialidad médica',
+    servicios: 'Editar servicio médico',
+    profesionales: 'Editar profesional',
   };
 
   const searchPlaceholders: Record<CatalogoTab, string> = {
@@ -607,6 +1078,7 @@ export function AdminCatalogoView() {
     tab === 'consultorios' || tab === 'equipamientos' || tab === 'profesionales';
   const showEspFilter = tab === 'servicios' || tab === 'profesionales';
   const usesOperativoLabels = tab === 'consultorios' || tab === 'equipamientos';
+  const esEdicion = editingId !== null;
 
   return (
     <div className="space-y-6">
@@ -615,13 +1087,18 @@ export function AdminCatalogoView() {
           {successMsg}
         </AlertBanner>
       )}
-      {errorBanner && (
+      {errorBanner && !formOpen && (
         <AlertBanner
           variant="error"
           title={errorBanner.title}
           onDismiss={() => setErrorBanner(null)}
         >
-          {errorBanner.message}
+          <div>{errorBanner.message}</div>
+          {errorBanner.correlationId && (
+            <div className="mt-1 font-mono-tabular text-caption opacity-80">
+              ID de trazabilidad: {errorBanner.correlationId}
+            </div>
+          )}
         </AlertBanner>
       )}
 
@@ -643,9 +1120,9 @@ export function AdminCatalogoView() {
           variant="primary"
           className="w-full sm:w-auto"
           leftIcon={<Plus className="h-4 w-4" />}
-          onClick={() => setCreateOpen(true)}
+          onClick={openCreateModal}
         >
-          {tabTitles[tab]}
+          {tabCreateTitles[tab]}
         </Button>
       </div>
 
@@ -770,24 +1247,50 @@ export function AdminCatalogoView() {
         />
       )}
 
-      {/* Modal creación por pestaña */}
+      {/* Modal unificado creación / edición por pestaña */}
       <Modal
-        open={createOpen}
-        onClose={() => setCreateOpen(false)}
-        title={tabTitles[tab]}
+        open={formOpen}
+        onClose={() => {
+          setFormOpen(false);
+          setEditingId(null);
+          setErrorBanner(null);
+        }}
+        title={esEdicion ? tabEditTitles[tab] : tabCreateTitles[tab]}
         size={tab === 'profesionales' || tab === 'servicios' ? 'lg' : 'md'}
         footer={
           <>
-            <Button variant="secondary" onClick={() => setCreateOpen(false)}>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setFormOpen(false);
+                setEditingId(null);
+                setErrorBanner(null);
+              }}
+            >
               Cancelar
             </Button>
-            <Button type="submit" form="admin-create-form" variant="primary" loading={saving}>
-              Guardar
+            <Button type="submit" form="admin-catalogo-form" variant="primary" loading={saving}>
+              {esEdicion ? 'Guardar cambios' : 'Guardar'}
             </Button>
           </>
         }
       >
-        <form id="admin-create-form" className="space-y-4" onSubmit={(e) => void handleCreateSubmit(e)}>
+        <form id="admin-catalogo-form" className="space-y-4" onSubmit={(e) => void handleFormSubmit(e)}>
+          {errorBanner && (
+            <AlertBanner
+              variant="error"
+              title={errorBanner.title}
+              onDismiss={() => setErrorBanner(null)}
+            >
+              <div>{errorBanner.message}</div>
+              {errorBanner.correlationId && (
+                <div className="mt-1 font-mono-tabular text-caption opacity-80">
+                  ID de trazabilidad: {errorBanner.correlationId}
+                </div>
+              )}
+            </AlertBanner>
+          )}
+
           {tab === 'sedes' && (
             <>
               <Input
@@ -899,7 +1402,7 @@ export function AdminCatalogoView() {
                   label="Costo (ARS)"
                   type="number"
                   step="0.01"
-                  min={1}
+                  min={0}
                   mono
                   required
                   value={servCosto}
@@ -936,21 +1439,25 @@ export function AdminCatalogoView() {
           {tab === 'profesionales' && (
             <>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <Input
-                  label="Usuario de acceso"
-                  placeholder="Opcional (si se omite, usa el email)"
-                  value={profUsername}
-                  onChange={(e) => setProfUsername(e.target.value)}
-                />
-                <Input
-                  label="Contraseña inicial"
-                  type="password"
-                  required
-                  minLength={8}
-                  placeholder="Mínimo 8 caracteres"
-                  value={profPassword}
-                  onChange={(e) => setProfPassword(e.target.value)}
-                />
+                {!esEdicion && (
+                  <>
+                    <Input
+                      label="Usuario de acceso"
+                      placeholder="Opcional (si se omite, usa el email)"
+                      value={profUsername}
+                      onChange={(e) => setProfUsername(e.target.value)}
+                    />
+                    <Input
+                      label="Contraseña inicial"
+                      type="password"
+                      required
+                      minLength={8}
+                      placeholder="Mínimo 8 caracteres"
+                      value={profPassword}
+                      onChange={(e) => setProfPassword(e.target.value)}
+                    />
+                  </>
+                )}
                 <Input
                   label="Matrícula"
                   mono
@@ -1052,6 +1559,41 @@ export function AdminCatalogoView() {
             </label>
           ))}
         </div>
+      </Modal>
+
+      {/* Modal confirmación de baja física (Fase 2) */}
+      <Modal
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        title="Confirmar eliminación física"
+        description="Esta operación elimina permanentemente el registro de la base de datos."
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setDeleteTarget(null)}>
+              Cancelar
+            </Button>
+            <Button
+              variant="danger"
+              loading={deleting}
+              leftIcon={<Trash2 className="h-4 w-4" />}
+              onClick={() => void handleConfirmDelete()}
+            >
+              Confirmar eliminación
+            </Button>
+          </>
+        }
+      >
+        {deleteTarget && (
+          <div className="space-y-4">
+            <AlertBanner variant="warning" title="Acción irreversible">
+              {deleteTarget.detalleCascada}
+            </AlertBanner>
+            <div className="rounded-md bg-surface-soft px-4 py-3 text-body-sm">
+              <span className="text-muted">Registro seleccionado: </span>
+              <strong className="text-ink">{deleteTarget.label}</strong>
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   );

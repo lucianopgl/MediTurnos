@@ -157,12 +157,19 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
 export function formatApiError(err: unknown): {
   title: string;
   message: string;
+  correlationId?: string;
   validationErrors?: Record<string, string>;
 } {
   if (err instanceof ApiError) {
     let title = 'No se pudo completar la operación';
     if (err.status === 409) {
-      title = 'Horario o turno no disponible';
+      if (err.ruleCode === 'BAJA_LOGICA_REQUERIDA') {
+        title = 'Baja lógica previa requerida';
+      } else if (err.ruleCode === 'INTEGRIDAD_CATALOGO') {
+        title = 'Recurso en uso en el catálogo';
+      } else {
+        title = 'Horario o turno no disponible';
+      }
     } else if (err.status === 422) {
       title = 'No pudimos validar tu solicitud';
     } else if (err.status === 403) {
@@ -184,6 +191,7 @@ export function formatApiError(err: unknown): {
     return {
       title,
       message: detailMessages.length > 0 ? detailMessages.join(' · ') : err.message,
+      correlationId: err.correlationId,
       validationErrors: err.validationErrors,
     };
   }

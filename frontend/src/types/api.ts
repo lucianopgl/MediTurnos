@@ -85,6 +85,10 @@ export interface EstadoOperativoRequestDTO {
   operativo: boolean;
 }
 
+export interface EstadoActivoRequestDTO {
+  activo: boolean;
+}
+
 export interface EspecialidadRequestDTO {
   nombre: string;
   descripcion?: string;
@@ -155,6 +159,17 @@ export interface ProfesionalResponseDTO {
 
 export interface ProfesionalPerfilUpdateRequestDTO {
   telefonoWhatsapp: string;
+}
+
+export interface ProfesionalEdicionRequestDTO {
+  especialidadId: number;
+  consultorioFijoId: number;
+  matricula: string;
+  nombre: string;
+  apellido: string;
+  email: string;
+  telefonoWhatsapp?: string;
+  serviciosIds?: number[];
 }
 
 export interface ProfesionalServiciosRequestDTO {
