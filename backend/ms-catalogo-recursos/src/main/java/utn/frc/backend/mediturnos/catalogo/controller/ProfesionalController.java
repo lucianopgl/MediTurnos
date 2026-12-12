@@ -48,6 +48,26 @@ public class ProfesionalController {
         return ResponseEntity.ok(profesionalService.obtenerPorId(id));
     }
 
+    @PutMapping("/{id}")
+    public ResponseEntity<ProfesionalResponseDTO> actualizarProfesional(
+            @PathVariable Long id,
+            @Valid @RequestBody ProfesionalEdicionRequestDTO request) {
+        return ResponseEntity.ok(profesionalService.actualizarProfesional(id, request));
+    }
+
+    @PatchMapping("/{id}/estado")
+    public ResponseEntity<ProfesionalResponseDTO> actualizarEstado(
+            @PathVariable Long id,
+            @Valid @RequestBody EstadoActivoRequestDTO request) {
+        return ResponseEntity.ok(profesionalService.actualizarEstado(id, request.getActivo()));
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> eliminarProfesional(@PathVariable Long id) {
+        profesionalService.eliminarProfesional(id);
+        return ResponseEntity.noContent().build();
+    }
+
     @PutMapping("/{id}/servicios")
     public ResponseEntity<ProfesionalResponseDTO> actualizarServiciosHabilitados(
             @PathVariable Long id,
@@ -69,11 +89,51 @@ public class ProfesionalController {
         return ResponseEntity.ok(profesionalService.obtenerAgenda(id));
     }
 
+    @PutMapping("/{id}/horarios/{horarioId}")
+    public ResponseEntity<HorarioProfesionalResponseDTO> actualizarHorario(
+            @PathVariable Long id,
+            @PathVariable Long horarioId,
+            @Valid @RequestBody HorarioProfesionalRequestDTO request) {
+        return ResponseEntity.ok(profesionalService.actualizarHorario(id, horarioId, request));
+    }
+
+    @PatchMapping("/{id}/horarios/{horarioId}/estado")
+    public ResponseEntity<HorarioProfesionalResponseDTO> actualizarEstadoHorario(
+            @PathVariable Long id,
+            @PathVariable Long horarioId,
+            @Valid @RequestBody EstadoActivoRequestDTO request) {
+        return ResponseEntity.ok(profesionalService.actualizarEstadoHorario(id, horarioId, request.getActivo()));
+    }
+
+    @DeleteMapping("/{id}/horarios/{horarioId}")
+    public ResponseEntity<Void> eliminarHorario(
+            @PathVariable Long id,
+            @PathVariable Long horarioId) {
+        profesionalService.eliminarHorario(id, horarioId);
+        return ResponseEntity.noContent().build();
+    }
+
     @PostMapping("/{id}/bloqueos")
     public ResponseEntity<BloqueoAgendaResponseDTO> registrarBloqueo(
             @PathVariable Long id,
             @Valid @RequestBody BloqueoAgendaRequestDTO request) {
         BloqueoAgendaResponseDTO bloqueo = profesionalService.registrarBloqueo(id, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(bloqueo);
+    }
+
+    @PutMapping("/{id}/bloqueos/{bloqueoId}")
+    public ResponseEntity<BloqueoAgendaResponseDTO> actualizarBloqueo(
+            @PathVariable Long id,
+            @PathVariable Long bloqueoId,
+            @Valid @RequestBody BloqueoAgendaRequestDTO request) {
+        return ResponseEntity.ok(profesionalService.actualizarBloqueo(id, bloqueoId, request));
+    }
+
+    @DeleteMapping("/{id}/bloqueos/{bloqueoId}")
+    public ResponseEntity<Void> eliminarBloqueo(
+            @PathVariable Long id,
+            @PathVariable Long bloqueoId) {
+        profesionalService.eliminarBloqueo(id, bloqueoId);
+        return ResponseEntity.noContent().build();
     }
 }

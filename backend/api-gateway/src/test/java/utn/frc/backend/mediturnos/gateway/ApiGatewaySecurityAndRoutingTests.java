@@ -315,4 +315,56 @@ class ApiGatewaySecurityAndRoutingTests {
                 .exchange()
                 .expectStatus().isOk();
     }
+
+    @Test
+    @DisplayName("ABMC Catálogo: Gateway bloquea con 403 a ROL_PACIENTE en DELETE/PUT/PATCH estado y a ROL_PROFESIONAL en DELETE profesional")
+    void givenRoles_whenAccessingCatalogoAbmc_thenEnforcesSecurityMatrix() {
+        webTestClient
+                .mutateWith(mockJwt().authorities(new SimpleGrantedAuthority("ROL_PACIENTE")))
+                .delete()
+                .uri("/api/catalogo/sedes/1")
+                .exchange()
+                .expectStatus().isForbidden()
+                .expectBody()
+                .jsonPath("$.ruleCode").isEqualTo("FORBIDDEN");
+
+        webTestClient
+                .mutateWith(mockJwt().authorities(new SimpleGrantedAuthority("ROL_PACIENTE")))
+                .put()
+                .uri("/api/catalogo/servicios/1")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{\"especialidadId\":1,\"nombre\":\"Srv\",\"duracionMinutos\":30,\"costo\":1000}")
+                .exchange()
+                .expectStatus().isForbidden();
+
+        webTestClient
+                .mutateWith(mockJwt().authorities(new SimpleGrantedAuthority("ROL_PACIENTE")))
+                .patch()
+                .uri("/api/catalogo/especialidades/1/estado")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{\"activo\":false}")
+                .exchange()
+                .expectStatus().isForbidden();
+
+        webTestClient
+                .mutateWith(mockJwt().authorities(new SimpleGrantedAuthority("ROL_PROFESIONAL")))
+                .delete()
+                .uri("/api/catalogo/profesionales/1")
+                .exchange()
+                .expectStatus().isForbidden();
+
+        webTestClient
+                .mutateWith(mockJwt().authorities(new SimpleGrantedAuthority("ROL_ADMIN")))
+                .delete()
+                .uri("/api/catalogo/sedes/1")
+                .exchange()
+                .expectStatus().isOk();
+
+        webTestClient
+                .mutateWith(mockJwt().authorities(new SimpleGrantedAuthority("ROL_PROFESIONAL")))
+                .delete()
+                .uri("/api/catalogo/profesionales/1/bloqueos/1")
+                .exchange()
+                .expectStatus().isOk();
+    }
 }

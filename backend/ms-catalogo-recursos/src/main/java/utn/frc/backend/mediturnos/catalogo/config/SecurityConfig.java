@@ -52,24 +52,42 @@ public class SecurityConfig {
                         // Sedes
                         .requestMatchers(HttpMethod.POST, "/api/catalogo/sedes").hasAuthority("ROL_ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/catalogo/sedes").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/catalogo/sedes/*").authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/api/catalogo/sedes/*").hasAuthority("ROL_ADMIN")
+                        .requestMatchers(HttpMethod.PATCH, "/api/catalogo/sedes/*/estado").hasAuthority("ROL_ADMIN")
+                        .requestMatchers(HttpMethod.DELETE, "/api/catalogo/sedes/*").hasAuthority("ROL_ADMIN")
 
                         // Consultorios
                         .requestMatchers(HttpMethod.POST, "/api/catalogo/consultorios").hasAuthority("ROL_ADMIN")
                         .requestMatchers(HttpMethod.PATCH, "/api/catalogo/consultorios/*/estado-operativo").hasAuthority("ROL_ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/catalogo/consultorios").hasAnyAuthority("ROL_ADMIN", "ROL_PROFESIONAL")
+                        .requestMatchers(HttpMethod.GET, "/api/catalogo/consultorios/*").hasAnyAuthority("ROL_ADMIN", "ROL_PROFESIONAL")
+                        .requestMatchers(HttpMethod.PUT, "/api/catalogo/consultorios/*").hasAuthority("ROL_ADMIN")
+                        .requestMatchers(HttpMethod.DELETE, "/api/catalogo/consultorios/*").hasAuthority("ROL_ADMIN")
 
                         // Equipamientos
                         .requestMatchers(HttpMethod.POST, "/api/catalogo/equipamientos").hasAuthority("ROL_ADMIN")
                         .requestMatchers(HttpMethod.PATCH, "/api/catalogo/equipamientos/*/estado-operativo").hasAuthority("ROL_ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/catalogo/equipamientos").hasAnyAuthority("ROL_ADMIN", "ROL_PROFESIONAL")
+                        .requestMatchers(HttpMethod.GET, "/api/catalogo/equipamientos/*").hasAnyAuthority("ROL_ADMIN", "ROL_PROFESIONAL")
+                        .requestMatchers(HttpMethod.PUT, "/api/catalogo/equipamientos/*").hasAuthority("ROL_ADMIN")
+                        .requestMatchers(HttpMethod.DELETE, "/api/catalogo/equipamientos/*").hasAuthority("ROL_ADMIN")
 
                         // Especialidades
                         .requestMatchers(HttpMethod.POST, "/api/catalogo/especialidades").hasAuthority("ROL_ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/catalogo/especialidades").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/catalogo/especialidades/*").authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/api/catalogo/especialidades/*").hasAuthority("ROL_ADMIN")
+                        .requestMatchers(HttpMethod.PATCH, "/api/catalogo/especialidades/*/estado").hasAuthority("ROL_ADMIN")
+                        .requestMatchers(HttpMethod.DELETE, "/api/catalogo/especialidades/*").hasAuthority("ROL_ADMIN")
 
                         // Servicios Médicos
                         .requestMatchers(HttpMethod.POST, "/api/catalogo/servicios").hasAuthority("ROL_ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/catalogo/servicios").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/catalogo/servicios/*").authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/api/catalogo/servicios/*").hasAuthority("ROL_ADMIN")
+                        .requestMatchers(HttpMethod.PATCH, "/api/catalogo/servicios/*/estado").hasAuthority("ROL_ADMIN")
+                        .requestMatchers(HttpMethod.DELETE, "/api/catalogo/servicios/*").hasAuthority("ROL_ADMIN")
 
                         // Profesionales
                         .requestMatchers(HttpMethod.POST, "/api/catalogo/profesionales").hasAuthority("ROL_ADMIN")
@@ -78,11 +96,19 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/catalogo/profesionales").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/catalogo/profesionales/*").authenticated()
                         .requestMatchers(HttpMethod.PUT, "/api/catalogo/profesionales/*/servicios").hasAuthority("ROL_ADMIN")
+                        .requestMatchers(HttpMethod.PUT, "/api/catalogo/profesionales/*").hasAuthority("ROL_ADMIN")
+                        .requestMatchers(HttpMethod.PATCH, "/api/catalogo/profesionales/*/estado").hasAuthority("ROL_ADMIN")
+                        .requestMatchers(HttpMethod.DELETE, "/api/catalogo/profesionales/*").hasAuthority("ROL_ADMIN")
 
                         // Horarios y Bloqueos de Profesionales
                         .requestMatchers(HttpMethod.POST, "/api/catalogo/profesionales/*/horarios").hasAnyAuthority("ROL_ADMIN", "ROL_PROFESIONAL")
                         .requestMatchers(HttpMethod.GET, "/api/catalogo/profesionales/*/horarios").authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/api/catalogo/profesionales/*/horarios/*").hasAnyAuthority("ROL_ADMIN", "ROL_PROFESIONAL")
+                        .requestMatchers(HttpMethod.PATCH, "/api/catalogo/profesionales/*/horarios/*/estado").hasAnyAuthority("ROL_ADMIN", "ROL_PROFESIONAL")
+                        .requestMatchers(HttpMethod.DELETE, "/api/catalogo/profesionales/*/horarios/*").hasAnyAuthority("ROL_ADMIN", "ROL_PROFESIONAL")
                         .requestMatchers(HttpMethod.POST, "/api/catalogo/profesionales/*/bloqueos").hasAnyAuthority("ROL_ADMIN", "ROL_PROFESIONAL")
+                        .requestMatchers(HttpMethod.PUT, "/api/catalogo/profesionales/*/bloqueos/*").hasAnyAuthority("ROL_ADMIN", "ROL_PROFESIONAL")
+                        .requestMatchers(HttpMethod.DELETE, "/api/catalogo/profesionales/*/bloqueos/*").hasAnyAuthority("ROL_ADMIN", "ROL_PROFESIONAL")
 
                         // Compatibilidad de Recursos (RN-01 y RN-02 para ms-reservas y clientes autorizados)
                         .requestMatchers(HttpMethod.GET, "/api/catalogo/compatibilidad").authenticated()

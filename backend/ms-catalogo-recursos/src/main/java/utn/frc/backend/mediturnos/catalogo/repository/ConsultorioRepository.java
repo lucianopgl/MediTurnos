@@ -14,4 +14,8 @@ public interface ConsultorioRepository extends JpaRepository<Consultorio, Long> 
     List<Consultorio> findByOperativo(Boolean operativo);
 
     boolean existsBySedeIdAndCodigoNombreIgnoreCase(Long sedeId, String codigoNombre);
+
+    boolean existsBySedeIdAndCodigoNombreIgnoreCaseAndIdNot(Long sedeId, String codigoNombre, Long id);
+
+    boolean existsBySedeId(Long sedeId);
 }

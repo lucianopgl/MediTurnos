@@ -305,22 +305,51 @@ flowchart TB
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `ms-catalogo-recursos` | Sedes | `POST` | `/sedes` | Registrar una nueva sede física de atención en el catálogo | `ROL_ADMIN` |
 | `ms-catalogo-recursos` | Sedes | `GET` | `/sedes` | Listar las sedes físicas activas o filtradas por estado | Usuario autenticado (`ROL_PACIENTE`, `ROL_PROFESIONAL`, `ROL_ADMIN`) |
+| `ms-catalogo-recursos` | Sedes | `GET` | `/sedes/{id}` | Consultar el detalle de una sede física por su identificador | Usuario autenticado |
+| `ms-catalogo-recursos` | Sedes | `PUT` | `/sedes/{id}` | Editar los datos descriptivos de una sede física | `ROL_ADMIN` |
+| `ms-catalogo-recursos` | Sedes | `PATCH` | `/sedes/{id}/estado` | Realizar baja lógica o reactivación (`activa = false/true`) de una sede | `ROL_ADMIN` |
+| `ms-catalogo-recursos` | Sedes | `DELETE` | `/sedes/{id}` | Eliminar físicamente una sede previamente dada de baja lógica (cascada controlada sobre consultorios/equipamientos si no hay profesionales ni servicios activos) | `ROL_ADMIN` |
 | `ms-catalogo-recursos` | Consultorios | `POST` | `/consultorios` | Dar de alta un consultorio físico asociado a una sede determinada | `ROL_ADMIN` |
-| `ms-catalogo-recursos` | Consultorios | `PATCH` | `/consultorios/{id}/estado-operativo` | Habilitar o poner en mantenimiento un consultorio físico | `ROL_ADMIN` |
 | `ms-catalogo-recursos` | Consultorios | `GET` | `/consultorios` | Consultar consultorios filtrando por sede y estado operativo | `ROL_ADMIN`, `ROL_PROFESIONAL` |
+| `ms-catalogo-recursos` | Consultorios | `GET` | `/consultorios/{id}` | Consultar el detalle de un consultorio por su identificador | `ROL_ADMIN`, `ROL_PROFESIONAL` |
+| `ms-catalogo-recursos` | Consultorios | `PUT` | `/consultorios/{id}` | Editar el código y/o sede de un consultorio revalidando coherencia de sede (`RN-02`) | `ROL_ADMIN` |
+| `ms-catalogo-recursos` | Consultorios | `PATCH` | `/consultorios/{id}/estado-operativo` | Habilitar, poner en mantenimiento o dar de baja lógica (`operativo = false/true`) un consultorio físico | `ROL_ADMIN` |
+| `ms-catalogo-recursos` | Consultorios | `DELETE` | `/consultorios/{id}` | Eliminar físicamente un consultorio con baja lógica previa y sin profesionales asignados | `ROL_ADMIN` |
 | `ms-catalogo-recursos` | Equipamientos | `POST` | `/equipamientos` | Registrar un equipamiento médico de diagnóstico en una sede | `ROL_ADMIN` |
-| `ms-catalogo-recursos` | Equipamientos | `PATCH` | `/equipamientos/{id}/estado-operativo` | Cambiar el estado operativo de un equipamiento por mantenimiento | `ROL_ADMIN` |
 | `ms-catalogo-recursos` | Equipamientos | `GET` | `/equipamientos` | Consultar el inventario de equipamientos médicos por sede | `ROL_ADMIN`, `ROL_PROFESIONAL` |
+| `ms-catalogo-recursos` | Equipamientos | `GET` | `/equipamientos/{id}` | Consultar el detalle de un equipamiento médico por su identificador | `ROL_ADMIN`, `ROL_PROFESIONAL` |
+| `ms-catalogo-recursos` | Equipamientos | `PUT` | `/equipamientos/{id}` | Editar los datos y/o sede de un equipamiento revalidando coherencia física (`RN-02`) | `ROL_ADMIN` |
+| `ms-catalogo-recursos` | Equipamientos | `PATCH` | `/equipamientos/{id}/estado-operativo` | Cambiar el estado operativo o baja lógica (`operativo = false/true`) de un equipamiento | `ROL_ADMIN` |
+| `ms-catalogo-recursos` | Equipamientos | `DELETE` | `/equipamientos/{id}` | Eliminar físicamente un equipamiento con baja lógica previa (bloqueado si lo requiere un servicio activo) | `ROL_ADMIN` |
 | `ms-catalogo-recursos` | Especialidades | `POST` | `/especialidades` | Crear una especialidad médica en el catálogo | `ROL_ADMIN` |
 | `ms-catalogo-recursos` | Especialidades | `GET` | `/especialidades` | Consultar las especialidades médicas disponibles | Usuario autenticado |
+| `ms-catalogo-recursos` | Especialidades | `GET` | `/especialidades/{id}` | Consultar el detalle de una especialidad por su identificador | Usuario autenticado |
+| `ms-catalogo-recursos` | Especialidades | `PUT` | `/especialidades/{id}` | Editar nombre y descripción de una especialidad médica | `ROL_ADMIN` |
+| `ms-catalogo-recursos` | Especialidades | `PATCH` | `/especialidades/{id}/estado` | Realizar baja lógica o reactivación (`activa = false/true`) de una especialidad | `ROL_ADMIN` |
+| `ms-catalogo-recursos` | Especialidades | `DELETE` | `/especialidades/{id}` | Eliminar físicamente una especialidad con baja lógica previa y sus servicios asociados (bloqueado si tiene profesionales) | `ROL_ADMIN` |
 | `ms-catalogo-recursos` | Servicios | `POST` | `/servicios` | Definir un servicio médico con su duración, costo y equipamientos requeridos (`N:N`) | `ROL_ADMIN` |
 | `ms-catalogo-recursos` | Servicios | `GET` | `/servicios` | Consultar servicios médicos activos filtrados por especialidad | Usuario autenticado |
-| `ms-catalogo-recursos` | Profesionales | `POST` | `/profesionales` | Registrar un profesional vinculando su `sub` JWT, especialidad, consultorio fijo (`N:1`) y servicios habilitados | `ROL_ADMIN` |
+| `ms-catalogo-recursos` | Servicios | `GET` | `/servicios/{id}` | Consultar el detalle completo de un servicio médico y sus equipamientos | Usuario autenticado |
+| `ms-catalogo-recursos` | Servicios | `PUT` | `/servicios/{id}` | Editar especialidad, datos, duración, costo y equipamientos requeridos revalidando coherencia (`RN-02`) | `ROL_ADMIN` |
+| `ms-catalogo-recursos` | Servicios | `PATCH` | `/servicios/{id}/estado` | Realizar baja lógica o reactivación (`activo = false/true`) de un servicio médico | `ROL_ADMIN` |
+| `ms-catalogo-recursos` | Servicios | `DELETE` | `/servicios/{id}` | Eliminar físicamente un servicio previamente dado de baja lógica desvinculándolo de catálogo | `ROL_ADMIN` |
+| `ms-catalogo-recursos` | Profesionales | `POST` | `/profesionales` | Registrar un profesional vinculando su `sub` JWT (o creando cuenta en Keycloak), especialidad, consultorio fijo (`N:1`) y servicios habilitados | `ROL_ADMIN` |
 | `ms-catalogo-recursos` | Profesionales | `GET` | `/profesionales` | Buscar profesionales activos por especialidad o servicio habilitado | Usuario autenticado |
+| `ms-catalogo-recursos` | Profesionales | `GET` | `/profesionales/mi-perfil` | Consultar el perfil propio del profesional autenticado | `ROL_PROFESIONAL` |
+| `ms-catalogo-recursos` | Profesionales | `PATCH` | `/profesionales/mi-perfil` | Actualizar el teléfono WhatsApp del perfil del profesional autenticado | `ROL_PROFESIONAL` |
+| `ms-catalogo-recursos` | Profesionales | `GET` | `/profesionales/{id}` | Consultar el detalle completo de un profesional por su identificador | Usuario autenticado |
+| `ms-catalogo-recursos` | Profesionales | `PUT` | `/profesionales/{id}` | Editar datos personales, matrícula, especialidad, consultorio fijo (`N:1`) y servicios habilitados (`N:N`) | `ROL_ADMIN` |
+| `ms-catalogo-recursos` | Profesionales | `PATCH` | `/profesionales/{id}/estado` | Realizar baja lógica o reactivación (`activo = false/true`) sincronizando estado `enabled` en Keycloak | `ROL_ADMIN` |
+| `ms-catalogo-recursos` | Profesionales | `DELETE` | `/profesionales/{id}` | Eliminar físicamente un profesional con baja lógica previa junto a su agenda y cuenta Keycloak | `ROL_ADMIN` |
 | `ms-catalogo-recursos` | Profesionales | `PUT` | `/profesionales/{id}/servicios` | Actualizar la nómina de servicios médicos que un profesional está habilitado a realizar | `ROL_ADMIN` |
 | `ms-catalogo-recursos` | Horarios | `POST` | `/profesionales/{id}/horarios` | Configurar un bloque en la plantilla horaria semanal de atención del profesional | `ROL_PROFESIONAL`, `ROL_ADMIN` |
 | `ms-catalogo-recursos` | Horarios | `GET` | `/profesionales/{id}/horarios` | Consultar la plantilla horaria semanal y bloqueos vigentes de un profesional | Usuario autenticado |
+| `ms-catalogo-recursos` | Horarios | `PUT` | `/profesionales/{id}/horarios/{horarioId}` | Editar un bloque de la plantilla horaria semanal validando ausencia de solapamientos | `ROL_PROFESIONAL`, `ROL_ADMIN` |
+| `ms-catalogo-recursos` | Horarios | `PATCH` | `/profesionales/{id}/horarios/{horarioId}/estado` | Realizar baja lógica o reactivación (`activo = false/true`) de un bloque horario | `ROL_PROFESIONAL`, `ROL_ADMIN` |
+| `ms-catalogo-recursos` | Horarios | `DELETE` | `/profesionales/{id}/horarios/{horarioId}` | Eliminar físicamente un bloque horario previamente dado de baja lógica | `ROL_PROFESIONAL`, `ROL_ADMIN` |
 | `ms-catalogo-recursos` | Bloqueos | `POST` | `/profesionales/{id}/bloqueos` | Registrar un bloqueo o excepción puntual de agenda para una fecha y rango horario | `ROL_PROFESIONAL`, `ROL_ADMIN` (e invocación desde `ms-reservas`) |
+| `ms-catalogo-recursos` | Bloqueos | `PUT` | `/profesionales/{id}/bloqueos/{bloqueoId}` | Editar fecha, rango horario o motivo de un bloqueo puntual de agenda | `ROL_PROFESIONAL`, `ROL_ADMIN` |
+| `ms-catalogo-recursos` | Bloqueos | `DELETE` | `/profesionales/{id}/bloqueos/{bloqueoId}` | Eliminar físicamente un bloqueo puntual de agenda | `ROL_PROFESIONAL`, `ROL_ADMIN` |
 | `ms-catalogo-recursos` | Compatibilidad | `GET` | `/compatibilidad` | Validar reglas estáticas y parametrizadas (RN-01 y RN-02) para `(profesionalId, servicioId, fecha, horaInicio)` y devolver IDs de recursos, duración y costo | Comunicación interna (`ms-reservas`) / Usuario autenticado |
 
 ### 6.2. Microservicio 2: `ms-reservas` (Prefijo en Gateway: `/api/reservas`)

@@ -5,6 +5,7 @@ import utn.frc.backend.mediturnos.catalogo.entity.HorarioProfesional;
 import utn.frc.backend.mediturnos.common.enums.DiaSemana;
 
 import java.util.List;
+import java.util.Optional;
 
 public interface HorarioProfesionalRepository extends JpaRepository<HorarioProfesional, Long> {
 
@@ -13,4 +14,8 @@ public interface HorarioProfesionalRepository extends JpaRepository<HorarioProfe
     List<HorarioProfesional> findByProfesionalIdAndDiaSemanaAndActivoTrue(Long profesionalId, DiaSemana diaSemana);
 
     List<HorarioProfesional> findByProfesionalId(Long profesionalId);
+
+    Optional<HorarioProfesional> findByIdAndProfesionalId(Long id, Long profesionalId);
+
+    void deleteByProfesionalId(Long profesionalId);
 }

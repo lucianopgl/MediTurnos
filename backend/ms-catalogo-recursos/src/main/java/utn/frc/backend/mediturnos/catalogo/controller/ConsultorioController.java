@@ -25,12 +25,30 @@ public class ConsultorioController {
         return ResponseEntity.status(HttpStatus.CREATED).body(creado);
     }
 
+    @GetMapping("/{id}")
+    public ResponseEntity<ConsultorioResponseDTO> obtenerPorId(@PathVariable Long id) {
+        return ResponseEntity.ok(consultorioService.obtenerPorId(id));
+    }
+
+    @PutMapping("/{id}")
+    public ResponseEntity<ConsultorioResponseDTO> actualizarConsultorio(
+            @PathVariable Long id,
+            @Valid @RequestBody ConsultorioRequestDTO request) {
+        return ResponseEntity.ok(consultorioService.actualizarConsultorio(id, request));
+    }
+
     @PatchMapping("/{id}/estado-operativo")
     public ResponseEntity<ConsultorioResponseDTO> actualizarEstadoOperativo(
             @PathVariable Long id,
             @Valid @RequestBody EstadoOperativoRequestDTO request) {
         ConsultorioResponseDTO actualizado = consultorioService.actualizarEstadoOperativo(id, request.getOperativo());
         return ResponseEntity.ok(actualizado);
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> eliminarConsultorio(@PathVariable Long id) {
+        consultorioService.eliminarConsultorio(id);
+        return ResponseEntity.noContent().build();
     }
 
     @GetMapping

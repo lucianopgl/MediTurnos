@@ -25,12 +25,30 @@ public class EquipamientoController {
         return ResponseEntity.status(HttpStatus.CREATED).body(creado);
     }
 
+    @GetMapping("/{id}")
+    public ResponseEntity<EquipamientoResponseDTO> obtenerPorId(@PathVariable Long id) {
+        return ResponseEntity.ok(equipamientoService.obtenerPorId(id));
+    }
+
+    @PutMapping("/{id}")
+    public ResponseEntity<EquipamientoResponseDTO> actualizarEquipamiento(
+            @PathVariable Long id,
+            @Valid @RequestBody EquipamientoRequestDTO request) {
+        return ResponseEntity.ok(equipamientoService.actualizarEquipamiento(id, request));
+    }
+
     @PatchMapping("/{id}/estado-operativo")
     public ResponseEntity<EquipamientoResponseDTO> actualizarEstadoOperativo(
             @PathVariable Long id,
             @Valid @RequestBody EstadoOperativoRequestDTO request) {
         EquipamientoResponseDTO actualizado = equipamientoService.actualizarEstadoOperativo(id, request.getOperativo());
         return ResponseEntity.ok(actualizado);
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> eliminarEquipamiento(@PathVariable Long id) {
+        equipamientoService.eliminarEquipamiento(id);
+        return ResponseEntity.noContent().build();
     }
 
     @GetMapping

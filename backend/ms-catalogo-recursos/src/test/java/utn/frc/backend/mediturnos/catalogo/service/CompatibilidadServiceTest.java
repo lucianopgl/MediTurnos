@@ -266,4 +266,16 @@ class CompatibilidadServiceTest {
                 .isInstanceOf(CoherenciaSedeException.class)
                 .hasMessageContaining("Incoherencia física");
     }
+
+    @Test
+    @DisplayName("RN-01: Falla si la especialidad está inactiva")
+    void testEvaluarCompatibilidad_EspecialidadInactiva() {
+        cardiologia.setActiva(false);
+        when(profesionalService.buscarEntidadPorId(1L)).thenReturn(drGonzalez);
+
+        assertThatThrownBy(() -> compatibilidadService.evaluarCompatibilidad(1L, 2L, fechaLunes, horaInicio))
+                .isInstanceOf(ReglaNegocioException.class)
+                .hasMessageContaining("especialidad médica")
+                .hasMessageContaining("inactiva");
+    }
 }

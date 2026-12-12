@@ -2,13 +2,19 @@ package utn.frc.backend.mediturnos.catalogo.service;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import utn.frc.backend.mediturnos.catalogo.dto.ConsultorioRequestDTO;
 import utn.frc.backend.mediturnos.catalogo.dto.ConsultorioResponseDTO;
 import utn.frc.backend.mediturnos.catalogo.entity.Consultorio;
+import utn.frc.backend.mediturnos.catalogo.entity.Equipamiento;
+import utn.frc.backend.mediturnos.catalogo.entity.Profesional;
 import utn.frc.backend.mediturnos.catalogo.entity.Sede;
+import utn.frc.backend.mediturnos.catalogo.entity.Servicio;
 import utn.frc.backend.mediturnos.catalogo.repository.ConsultorioRepository;
+import utn.frc.backend.mediturnos.catalogo.repository.ProfesionalRepository;
+import utn.frc.backend.mediturnos.common.exception.CoherenciaSedeException;
 import utn.frc.backend.mediturnos.common.exception.RecursoNoDisponibleException;
 import utn.frc.backend.mediturnos.common.exception.RecursoNoEncontradoException;
 import utn.frc.backend.mediturnos.common.exception.ReglaNegocioException;
@@ -22,6 +28,7 @@ public class ConsultorioService {
 
     private final ConsultorioRepository consultorioRepository;
     private final SedeService sedeService;
+    private final ProfesionalRepository profesionalRepository;
 
     @Transactional
     public ConsultorioResponseDTO registrarConsultorio(ConsultorioRequestDTO request) {
@@ -30,20 +37,67 @@ public class ConsultorioService {
             throw new RecursoNoDisponibleException("No se puede registrar un consultorio en una sede inactiva");
         }
 
-        if (consultorioRepository.existsBySedeIdAndCodigoNombreIgnoreCase(request.getSedeId(), request.getCodigoNombre())) {
+        String codigoNorm = request.getCodigoNombre().trim();
+        if (consultorioRepository.existsBySedeIdAndCodigoNombreIgnoreCase(request.getSedeId(), codigoNorm)) {
             throw new ReglaNegocioException("Ya existe un consultorio con el código/nombre '"
-                    + request.getCodigoNombre() + "' en la sede " + sede.getNombre());
+                    + codigoNorm + "' en la sede " + sede.getNombre());
         }
 
         Consultorio consultorio = Consultorio.builder()
                 .sede(sede)
-                .codigoNombre(request.getCodigoNombre().trim())
+                .codigoNombre(codigoNorm)
                 .operativo(request.getOperativo() != null ? request.getOperativo() : true)
                 .build();
 
         Consultorio guardado = consultorioRepository.save(consultorio);
         log.info("Consultorio registrado con id={} en sede={}", guardado.getId(), sede.getId());
         return mapToDTO(guardado);
+    }
+
+    @Transactional(readOnly = true)
+    public ConsultorioResponseDTO obtenerPorId(Long id) {
+        return mapToDTO(buscarEntidadPorId(id));
+    }
+
+    @Transactional
+    public ConsultorioResponseDTO actualizarConsultorio(Long id, ConsultorioRequestDTO request) {
+        Consultorio consultorio = buscarEntidadPorId(id);
+        Sede nuevaSede = sedeService.buscarEntidadPorId(request.getSedeId());
+        boolean cambiaSede = !consultorio.getSede().getId().equals(nuevaSede.getId());
+
+        if (cambiaSede && Boolean.FALSE.equals(nuevaSede.getActiva())) {
+            throw new RecursoNoDisponibleException("No se puede reasignar un consultorio a una sede inactiva");
+        }
+
+        String codigoNorm = request.getCodigoNombre().trim();
+        if (consultorioRepository.existsBySedeIdAndCodigoNombreIgnoreCaseAndIdNot(nuevaSede.getId(), codigoNorm, id)) {
+            throw new ReglaNegocioException("Ya existe otro consultorio con el código/nombre '"
+                    + codigoNorm + "' en la sede " + nuevaSede.getNombre());
+        }
+
+        if (cambiaSede) {
+            List<Profesional> profesionales = profesionalRepository.findAllWithFullDetailsByConsultorioFijoId(id);
+            for (Profesional profesional : profesionales) {
+                for (Servicio servicio : profesional.getServiciosHabilitados()) {
+                    for (Equipamiento equipamiento : servicio.getEquipamientosRequeridos()) {
+                        if (!nuevaSede.getId().equals(equipamiento.getSede().getId())) {
+                            throw new CoherenciaSedeException("Incoherencia física de sede: el profesional '"
+                                    + profesional.getNombre() + " " + profesional.getApellido()
+                                    + "' realiza el servicio '" + servicio.getNombre()
+                                    + "' con el equipamiento '" + equipamiento.getNombre()
+                                    + "' ubicado en la sede id=" + equipamiento.getSede().getId());
+                        }
+                    }
+                }
+            }
+        }
+
+        consultorio.setSede(nuevaSede);
+        consultorio.setCodigoNombre(codigoNorm);
+
+        Consultorio actualizado = consultorioRepository.save(consultorio);
+        log.info("Consultorio actualizado id={} en sede={}", actualizado.getId(), nuevaSede.getId());
+        return mapToDTO(actualizado);
     }
 
     @Transactional
@@ -53,6 +107,31 @@ public class ConsultorioService {
         Consultorio actualizado = consultorioRepository.save(consultorio);
         log.info("Consultorio id={} actualizó operativo={}", id, operativo);
         return mapToDTO(actualizado);
+    }
+
+    @Transactional
+    public void eliminarConsultorio(Long id) {
+        Consultorio consultorio = buscarEntidadPorId(id);
+
+        if (Boolean.TRUE.equals(consultorio.getOperativo())) {
+            throw new RecursoNoDisponibleException(
+                    "Debe poner el consultorio en baja lógica (operativo=false) antes de eliminarlo físicamente",
+                    HttpStatus.CONFLICT,
+                    "BAJA_LOGICA_REQUERIDA"
+            );
+        }
+
+        if (profesionalRepository.existsByConsultorioFijoId(id)) {
+            throw new RecursoNoDisponibleException(
+                    "No se puede eliminar físicamente el consultorio porque tiene profesionales asignados como consultorio fijo",
+                    HttpStatus.CONFLICT,
+                    "INTEGRIDAD_CATALOGO"
+            );
+        }
+
+        consultorioRepository.delete(consultorio);
+        consultorioRepository.flush();
+        log.info("Consultorio id={} eliminado físicamente", id);
     }
 
     @Transactional(readOnly = true)

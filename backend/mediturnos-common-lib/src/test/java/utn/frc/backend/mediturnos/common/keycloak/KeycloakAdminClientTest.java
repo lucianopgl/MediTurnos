@@ -150,4 +150,60 @@ class KeycloakAdminClientTest {
         assertEquals(HttpStatus.SERVICE_UNAVAILABLE, ex.getStatus());
         server.verify();
     }
+
+    @Test
+    @DisplayName("actualizarEstadoUsuario envía PUT a Keycloak con enabled=false y luego enabled=true")
+    void debeActualizarEstadoUsuarioEnKeycloak() {
+        String sub = "c1c2c3d4-0000-0000-0000-000000000077";
+
+        server.expect(once(), requestTo(TOKEN_URL)).andRespond(withSuccess(TOKEN_JSON, MediaType.APPLICATION_JSON));
+        server.expect(once(), requestTo(USERS_URL + "/" + sub))
+                .andExpect(method(HttpMethod.PUT))
+                .andExpect(header("Authorization", "Bearer kc.admin.token"))
+                .andExpect(jsonPath("$.enabled").value(false))
+                .andRespond(withNoContent());
+
+        server.expect(once(), requestTo(USERS_URL + "/" + sub))
+                .andExpect(method(HttpMethod.PUT))
+                .andExpect(header("Authorization", "Bearer kc.admin.token"))
+                .andExpect(jsonPath("$.enabled").value(true))
+                .andRespond(withNoContent());
+
+        client.actualizarEstadoUsuario(sub, false);
+        client.actualizarEstadoUsuario(sub, true);
+
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("actualizarEstadoUsuario es tolerante a fallos si Keycloak responde 404 o error")
+    void debeTolerarErrorEnActualizarEstadoUsuario() {
+        String sub = "d1d2d3d4-0000-0000-0000-000000000066";
+
+        server.expect(once(), requestTo(TOKEN_URL)).andRespond(withSuccess(TOKEN_JSON, MediaType.APPLICATION_JSON));
+        server.expect(once(), requestTo(USERS_URL + "/" + sub))
+                .andExpect(method(HttpMethod.PUT))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND));
+
+        client.actualizarEstadoUsuario(sub, false);
+
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("actualizarEstadoUsuario no invoca a Keycloak cuando está deshabilitado o el sub es nulo")
+    void debeIgnorarActualizarEstadoSiDeshabilitadoOSubInvalido() {
+        KeycloakAdminProperties disabledProps = new KeycloakAdminProperties();
+        disabledProps.setEnabled(false);
+        RestClient.Builder builder = RestClient.builder().baseUrl(BASE_URL);
+        MockRestServiceServer localServer = MockRestServiceServer.bindTo(builder).build();
+        KeycloakAdminClient disabledClient = new KeycloakAdminClient(builder.build(), disabledProps, Clock.systemUTC());
+
+        disabledClient.actualizarEstadoUsuario("algún-sub", false);
+        client.actualizarEstadoUsuario(null, false);
+        client.actualizarEstadoUsuario("   ", true);
+
+        localServer.verify();
+        server.verify();
+    }
 }

@@ -13,16 +13,27 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import utn.frc.backend.mediturnos.catalogo.config.CustomSecurityExceptionHandler;
 import utn.frc.backend.mediturnos.catalogo.config.SecurityConfig;
+import utn.frc.backend.mediturnos.catalogo.dto.BloqueoAgendaResponseDTO;
+import utn.frc.backend.mediturnos.catalogo.dto.EstadoActivoRequestDTO;
 import utn.frc.backend.mediturnos.catalogo.dto.EstadoOperativoRequestDTO;
+import utn.frc.backend.mediturnos.catalogo.dto.HorarioProfesionalRequestDTO;
+import utn.frc.backend.mediturnos.catalogo.dto.HorarioProfesionalResponseDTO;
+import utn.frc.backend.mediturnos.catalogo.dto.ProfesionalEdicionRequestDTO;
 import utn.frc.backend.mediturnos.catalogo.dto.ProfesionalPerfilUpdateRequestDTO;
 import utn.frc.backend.mediturnos.catalogo.dto.ProfesionalResponseDTO;
 import utn.frc.backend.mediturnos.catalogo.dto.SedeRequestDTO;
 import utn.frc.backend.mediturnos.catalogo.dto.SedeResponseDTO;
 import utn.frc.backend.mediturnos.catalogo.service.*;
+import utn.frc.backend.mediturnos.common.dto.BloqueoAgendaRequestDTO;
+import utn.frc.backend.mediturnos.common.enums.DiaSemana;
 
+import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -183,5 +194,160 @@ class CatalogoControllersSecurityTest {
                         .with(jwt().authorities(new SimpleGrantedAuthority("ROL_PACIENTE"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(1L));
+    }
+
+    @Test
+    @DisplayName("Seguridad ABMC: ROL_PACIENTE recibe 403 en PUT, PATCH estado y DELETE de catálogo")
+    void testAbmcEndpoints_ConRolPaciente_Retorna403() throws Exception {
+        SedeRequestDTO sedeReq = SedeRequestDTO.builder().nombre("Sede X").direccion("Dir 123").build();
+        EstadoActivoRequestDTO estadoReq = new EstadoActivoRequestDTO(false);
+        ProfesionalEdicionRequestDTO profReq = ProfesionalEdicionRequestDTO.builder()
+                .especialidadId(1L)
+                .consultorioFijoId(1L)
+                .matricula("MP-1")
+                .nombre("A")
+                .apellido("B")
+                .email("a@b.com")
+                .build();
+
+        mockMvc.perform(put("/api/catalogo/sedes/1")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROL_PACIENTE")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(sedeReq)))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(patch("/api/catalogo/sedes/1/estado")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROL_PACIENTE")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(estadoReq)))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(delete("/api/catalogo/sedes/1")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROL_PACIENTE"))))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(put("/api/catalogo/profesionales/1")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROL_PACIENTE")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(profReq)))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(delete("/api/catalogo/profesionales/1")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROL_PACIENTE"))))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(delete("/api/catalogo/profesionales/1/horarios/1")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROL_PACIENTE"))))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("Seguridad ABMC: ROL_ADMIN puede editar, cambiar estado y eliminar recursos maestros")
+    void testAbmcEndpoints_ConRolAdmin_Retorna200Y204() throws Exception {
+        SedeRequestDTO sedeReq = SedeRequestDTO.builder().nombre("Sede Editada").direccion("Dir 456").build();
+        SedeResponseDTO sedeResp = SedeResponseDTO.builder().id(1L).nombre("Sede Editada").activa(false).build();
+        EstadoActivoRequestDTO estadoReq = new EstadoActivoRequestDTO(false);
+
+        when(sedeService.actualizarSede(eq(1L), any())).thenReturn(sedeResp);
+        when(sedeService.actualizarEstado(1L, false)).thenReturn(sedeResp);
+        doNothing().when(sedeService).eliminarSede(1L);
+        doNothing().when(especialidadService).eliminarEspecialidad(1L);
+        doNothing().when(servicioService).eliminarServicio(1L);
+        doNothing().when(profesionalService).eliminarProfesional(1L);
+
+        mockMvc.perform(put("/api/catalogo/sedes/1")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROL_ADMIN")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(sedeReq)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nombre").value("Sede Editada"));
+
+        mockMvc.perform(patch("/api/catalogo/sedes/1/estado")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROL_ADMIN")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(estadoReq)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.activa").value(false));
+
+        mockMvc.perform(delete("/api/catalogo/sedes/1")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROL_ADMIN"))))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(delete("/api/catalogo/especialidades/1")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROL_ADMIN"))))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(delete("/api/catalogo/servicios/1")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROL_ADMIN"))))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(delete("/api/catalogo/profesionales/1")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROL_ADMIN"))))
+                .andExpect(status().isNoContent());
+    }
+
+    @Test
+    @DisplayName("Seguridad ABMC: ROL_PROFESIONAL gestiona horarios/bloqueos pero recibe 403 al intentar DELETE /profesionales/{id}")
+    void testAbmcAgenda_ConRolProfesional() throws Exception {
+        HorarioProfesionalRequestDTO horarioReq = HorarioProfesionalRequestDTO.builder()
+                .diaSemana(DiaSemana.LUNES)
+                .horaInicio(LocalTime.of(9, 0))
+                .horaFin(LocalTime.of(13, 0))
+                .build();
+        HorarioProfesionalResponseDTO horarioResp = HorarioProfesionalResponseDTO.builder()
+                .id(10L)
+                .profesionalId(1L)
+                .diaSemana(DiaSemana.LUNES)
+                .horaInicio(LocalTime.of(9, 0))
+                .horaFin(LocalTime.of(13, 0))
+                .activo(false)
+                .build();
+        BloqueoAgendaRequestDTO bloqueoReq = BloqueoAgendaRequestDTO.builder()
+                .fecha(LocalDate.of(2026, 12, 20))
+                .horaInicio(LocalTime.of(9, 0))
+                .horaFin(LocalTime.of(11, 0))
+                .motivo("Congreso")
+                .build();
+        BloqueoAgendaResponseDTO bloqueoResp = BloqueoAgendaResponseDTO.builder()
+                .id(20L)
+                .profesionalId(1L)
+                .motivo("Congreso")
+                .build();
+
+        when(profesionalService.actualizarHorario(eq(1L), eq(10L), any())).thenReturn(horarioResp);
+        when(profesionalService.actualizarEstadoHorario(1L, 10L, false)).thenReturn(horarioResp);
+        doNothing().when(profesionalService).eliminarHorario(1L, 10L);
+        when(profesionalService.actualizarBloqueo(eq(1L), eq(20L), any())).thenReturn(bloqueoResp);
+        doNothing().when(profesionalService).eliminarBloqueo(1L, 20L);
+
+        mockMvc.perform(put("/api/catalogo/profesionales/1/horarios/10")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROL_PROFESIONAL")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(horarioReq)))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(patch("/api/catalogo/profesionales/1/horarios/10/estado")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROL_PROFESIONAL")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new EstadoActivoRequestDTO(false))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(delete("/api/catalogo/profesionales/1/horarios/10")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROL_PROFESIONAL"))))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(put("/api/catalogo/profesionales/1/bloqueos/20")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROL_PROFESIONAL")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(bloqueoReq)))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(delete("/api/catalogo/profesionales/1/bloqueos/20")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROL_PROFESIONAL"))))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(delete("/api/catalogo/profesionales/1")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROL_PROFESIONAL"))))
+                .andExpect(status().isForbidden());
     }
 }

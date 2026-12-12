@@ -15,6 +15,7 @@ import utn.frc.backend.mediturnos.catalogo.repository.BloqueoProfesionalReposito
 import utn.frc.backend.mediturnos.catalogo.repository.HorarioProfesionalRepository;
 import utn.frc.backend.mediturnos.catalogo.repository.ProfesionalRepository;
 import utn.frc.backend.mediturnos.common.dto.BloqueoAgendaRequestDTO;
+import utn.frc.backend.mediturnos.common.enums.DiaSemana;
 import utn.frc.backend.mediturnos.common.exception.CoherenciaSedeException;
 import utn.frc.backend.mediturnos.common.exception.RecursoNoDisponibleException;
 import utn.frc.backend.mediturnos.common.exception.RecursoNoEncontradoException;
@@ -22,6 +23,7 @@ import utn.frc.backend.mediturnos.common.exception.ReglaNegocioException;
 import utn.frc.backend.mediturnos.common.keycloak.KeycloakAdminClient;
 import utn.frc.backend.mediturnos.common.keycloak.KeycloakUserRegistrationDTO;
 
+import java.time.LocalTime;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -83,7 +85,7 @@ public class ProfesionalService {
         Set<Servicio> servicios = new HashSet<>();
         if (request.getServiciosIds() != null && !request.getServiciosIds().isEmpty()) {
             servicios.addAll(servicioService.buscarEntidadesPorIds(request.getServiciosIds()));
-            validarCoherenciaSedeYServicios(especialidad, consultorio, servicios);
+            validarCoherenciaSedeYServicios(especialidad, consultorio, servicios, true);
         }
 
         String keycloakSub;
@@ -131,11 +133,111 @@ public class ProfesionalService {
     }
 
     @Transactional
+    public ProfesionalResponseDTO actualizarProfesional(Long id, ProfesionalEdicionRequestDTO request) {
+        Profesional profesional = buscarEntidadPorId(id);
+
+        String matriculaNorm = request.getMatricula().trim();
+        String emailNorm = request.getEmail().trim().toLowerCase();
+        String nombreNorm = request.getNombre().trim();
+        String apellidoNorm = request.getApellido().trim();
+        String telefonoNorm = (request.getTelefonoWhatsapp() != null && !request.getTelefonoWhatsapp().isBlank())
+                ? request.getTelefonoWhatsapp().trim()
+                : null;
+
+        if (profesionalRepository.existsByMatriculaIgnoreCaseAndIdNot(matriculaNorm, id)) {
+            throw new ReglaNegocioException("Ya existe otro profesional con la matrícula: " + matriculaNorm);
+        }
+        if (profesionalRepository.existsByEmailIgnoreCaseAndIdNot(emailNorm, id)) {
+            throw new ReglaNegocioException("Ya existe otro profesional con el email: " + emailNorm);
+        }
+
+        Especialidad nuevaEspecialidad = especialidadService.buscarEntidadPorId(request.getEspecialidadId());
+        if (!nuevaEspecialidad.getId().equals(profesional.getEspecialidad().getId())
+                && Boolean.FALSE.equals(nuevaEspecialidad.getActiva())) {
+            throw new RecursoNoDisponibleException("No se puede asignar una especialidad inactiva al profesional");
+        }
+
+        Consultorio nuevoConsultorio = consultorioService.buscarEntidadPorId(request.getConsultorioFijoId());
+        if (!nuevoConsultorio.getId().equals(profesional.getConsultorioFijo().getId())
+                && Boolean.FALSE.equals(nuevoConsultorio.getSede().getActiva())) {
+            throw new RecursoNoDisponibleException("La sede del consultorio fijo asignado no está activa");
+        }
+
+        if (request.getServiciosIds() != null) {
+            Set<Servicio> nuevosServicios = new HashSet<>(servicioService.buscarEntidadesPorIds(request.getServiciosIds()));
+            validarCoherenciaSedeYServicios(nuevaEspecialidad, nuevoConsultorio, nuevosServicios, true);
+            profesional.getServiciosHabilitados().clear();
+            profesional.getServiciosHabilitados().addAll(nuevosServicios);
+        } else {
+            validarCoherenciaSedeYServicios(nuevaEspecialidad, nuevoConsultorio, profesional.getServiciosHabilitados(), false);
+        }
+
+        profesional.setEspecialidad(nuevaEspecialidad);
+        profesional.setConsultorioFijo(nuevoConsultorio);
+        profesional.setMatricula(matriculaNorm);
+        profesional.setNombre(nombreNorm);
+        profesional.setApellido(apellidoNorm);
+        profesional.setEmail(emailNorm);
+        profesional.setTelefonoWhatsapp(telefonoNorm);
+
+        Profesional actualizado = profesionalRepository.save(profesional);
+        log.info("Profesional actualizado id={}: {} {}", actualizado.getId(), actualizado.getNombre(), actualizado.getApellido());
+        return mapToDTO(actualizado);
+    }
+
+    @Transactional
+    public ProfesionalResponseDTO actualizarEstado(Long id, Boolean activo) {
+        Profesional profesional = buscarEntidadPorId(id);
+
+        if (Boolean.TRUE.equals(activo)) {
+            if (Boolean.FALSE.equals(profesional.getEspecialidad().getActiva())) {
+                throw new RecursoNoDisponibleException("No se puede reactivar el profesional porque su especialidad está inactiva");
+            }
+            if (Boolean.FALSE.equals(profesional.getConsultorioFijo().getSede().getActiva())) {
+                throw new RecursoNoDisponibleException("No se puede reactivar el profesional porque la sede de su consultorio fijo está inactiva");
+            }
+        }
+
+        profesional.setActivo(activo);
+        Profesional actualizado = profesionalRepository.saveAndFlush(profesional);
+        keycloakAdminClient.actualizarEstadoUsuario(profesional.getKeycloakSub(), activo);
+        log.info("Profesional id={} actualizó activo={}", id, activo);
+        return mapToDTO(actualizado);
+    }
+
+    @Transactional
+    public void eliminarProfesional(Long id) {
+        Profesional profesional = buscarEntidadPorId(id);
+
+        if (Boolean.TRUE.equals(profesional.getActivo())) {
+            throw new RecursoNoDisponibleException(
+                    "Debe realizar la baja lógica del profesional antes de eliminarlo físicamente",
+                    HttpStatus.CONFLICT,
+                    "BAJA_LOGICA_REQUERIDA"
+            );
+        }
+
+        String keycloakSub = profesional.getKeycloakSub();
+        horarioProfesionalRepository.deleteByProfesionalId(id);
+        horarioProfesionalRepository.flush();
+        bloqueoProfesionalRepository.deleteByProfesionalId(id);
+        bloqueoProfesionalRepository.flush();
+
+        profesional.getServiciosHabilitados().clear();
+        profesionalRepository.saveAndFlush(profesional);
+
+        profesionalRepository.delete(profesional);
+        profesionalRepository.flush();
+        keycloakAdminClient.eliminarUsuario(keycloakSub);
+        log.info("Profesional id={} eliminado físicamente junto a su agenda y cuenta asociada", id);
+    }
+
+    @Transactional
     public ProfesionalResponseDTO actualizarServiciosHabilitados(Long profesionalId, List<Long> serviciosIds) {
         Profesional profesional = buscarEntidadPorId(profesionalId);
         List<Servicio> servicios = servicioService.buscarEntidadesPorIds(serviciosIds);
 
-        validarCoherenciaSedeYServicios(profesional.getEspecialidad(), profesional.getConsultorioFijo(), new HashSet<>(servicios));
+        validarCoherenciaSedeYServicios(profesional.getEspecialidad(), profesional.getConsultorioFijo(), new HashSet<>(servicios), true);
 
         profesional.getServiciosHabilitados().clear();
         profesional.getServiciosHabilitados().addAll(servicios);
@@ -195,14 +297,9 @@ public class ProfesionalService {
             throw new ReglaNegocioException("La hora de fin debe ser posterior a la hora de inicio", HttpStatus.BAD_REQUEST, "RN-01");
         }
 
-        List<HorarioProfesional> horariosDia = horarioProfesionalRepository
-                .findByProfesionalIdAndDiaSemanaAndActivoTrue(profesionalId, request.getDiaSemana());
-
-        for (HorarioProfesional h : horariosDia) {
-            if (request.getHoraInicio().isBefore(h.getHoraFin()) && request.getHoraFin().isAfter(h.getHoraInicio())) {
-                throw new ReglaNegocioException("Existe superposición horaria con otro bloque configurado para el "
-                        + request.getDiaSemana() + " (" + h.getHoraInicio() + " - " + h.getHoraFin() + ")");
-            }
+        boolean activo = request.getActivo() != null ? request.getActivo() : true;
+        if (activo) {
+            validarNoSolapamientoHorario(profesionalId, request.getDiaSemana(), request.getHoraInicio(), request.getHoraFin(), null);
         }
 
         HorarioProfesional horario = HorarioProfesional.builder()
@@ -210,7 +307,7 @@ public class ProfesionalService {
                 .diaSemana(request.getDiaSemana())
                 .horaInicio(request.getHoraInicio())
                 .horaFin(request.getHoraFin())
-                .activo(request.getActivo() != null ? request.getActivo() : true)
+                .activo(activo)
                 .build();
 
         HorarioProfesional guardado = horarioProfesionalRepository.save(horario);
@@ -218,6 +315,71 @@ public class ProfesionalService {
                 profesionalId, guardado.getDiaSemana(), guardado.getHoraInicio(), guardado.getHoraFin());
 
         return mapHorarioToDTO(guardado);
+    }
+
+    @Transactional
+    public HorarioProfesionalResponseDTO actualizarHorario(Long profesionalId,
+                                                           Long horarioId,
+                                                           HorarioProfesionalRequestDTO request) {
+        Profesional profesional = buscarEntidadPorId(profesionalId);
+        verificarPropiedadProfesionalSiNoEsAdmin(profesional);
+
+        HorarioProfesional horario = buscarHorarioDelProfesional(profesionalId, horarioId);
+
+        if (!request.getHoraFin().isAfter(request.getHoraInicio())) {
+            throw new ReglaNegocioException("La hora de fin debe ser posterior a la hora de inicio", HttpStatus.BAD_REQUEST, "RN-01");
+        }
+
+        boolean nuevoActivo = request.getActivo() != null ? request.getActivo() : horario.getActivo();
+        if (nuevoActivo) {
+            validarNoSolapamientoHorario(profesionalId, request.getDiaSemana(), request.getHoraInicio(), request.getHoraFin(), horarioId);
+        }
+
+        horario.setDiaSemana(request.getDiaSemana());
+        horario.setHoraInicio(request.getHoraInicio());
+        horario.setHoraFin(request.getHoraFin());
+        horario.setActivo(nuevoActivo);
+
+        HorarioProfesional actualizado = horarioProfesionalRepository.save(horario);
+        log.info("Horario id={} actualizado para profesional id={}: {} {} - {} (activo={})",
+                horarioId, profesionalId, actualizado.getDiaSemana(), actualizado.getHoraInicio(), actualizado.getHoraFin(), actualizado.getActivo());
+        return mapHorarioToDTO(actualizado);
+    }
+
+    @Transactional
+    public HorarioProfesionalResponseDTO actualizarEstadoHorario(Long profesionalId, Long horarioId, Boolean activo) {
+        Profesional profesional = buscarEntidadPorId(profesionalId);
+        verificarPropiedadProfesionalSiNoEsAdmin(profesional);
+
+        HorarioProfesional horario = buscarHorarioDelProfesional(profesionalId, horarioId);
+
+        if (Boolean.TRUE.equals(activo)) {
+            validarNoSolapamientoHorario(profesionalId, horario.getDiaSemana(), horario.getHoraInicio(), horario.getHoraFin(), horarioId);
+        }
+
+        horario.setActivo(activo);
+        HorarioProfesional actualizado = horarioProfesionalRepository.save(horario);
+        log.info("Horario id={} de profesional id={} actualizó activo={}", horarioId, profesionalId, activo);
+        return mapHorarioToDTO(actualizado);
+    }
+
+    @Transactional
+    public void eliminarHorario(Long profesionalId, Long horarioId) {
+        Profesional profesional = buscarEntidadPorId(profesionalId);
+        verificarPropiedadProfesionalSiNoEsAdmin(profesional);
+
+        HorarioProfesional horario = buscarHorarioDelProfesional(profesionalId, horarioId);
+        if (Boolean.TRUE.equals(horario.getActivo())) {
+            throw new RecursoNoDisponibleException(
+                    "Debe dar de baja lógica el bloque horario (activo=false) antes de eliminarlo físicamente",
+                    HttpStatus.CONFLICT,
+                    "BAJA_LOGICA_REQUERIDA"
+            );
+        }
+
+        horarioProfesionalRepository.delete(horario);
+        horarioProfesionalRepository.flush();
+        log.info("Horario id={} eliminado físicamente para profesional id={}", horarioId, profesionalId);
     }
 
     @Transactional(readOnly = true)
@@ -269,9 +431,75 @@ public class ProfesionalService {
         return mapBloqueoToDTO(guardado);
     }
 
+    @Transactional
+    public BloqueoAgendaResponseDTO actualizarBloqueo(Long profesionalId,
+                                                      Long bloqueoId,
+                                                      BloqueoAgendaRequestDTO request) {
+        Profesional profesional = buscarEntidadPorId(profesionalId);
+        verificarPropiedadProfesionalSiNoEsAdmin(profesional);
+
+        BloqueoProfesional bloqueo = buscarBloqueoDelProfesional(profesionalId, bloqueoId);
+
+        if (!request.getHoraFin().isAfter(request.getHoraInicio())) {
+            throw new ReglaNegocioException("La hora de fin del bloqueo debe ser posterior a la hora de inicio", HttpStatus.BAD_REQUEST, "RN-06");
+        }
+
+        bloqueo.setFecha(request.getFecha());
+        bloqueo.setHoraInicio(request.getHoraInicio());
+        bloqueo.setHoraFin(request.getHoraFin());
+        bloqueo.setMotivo(request.getMotivo() != null ? request.getMotivo().trim() : "Bloqueo de agenda médica");
+
+        BloqueoProfesional actualizado = bloqueoProfesionalRepository.save(bloqueo);
+        log.info("Bloqueo id={} actualizado para profesional id={} fecha={} franja=[{}, {}]",
+                bloqueoId, profesionalId, actualizado.getFecha(), actualizado.getHoraInicio(), actualizado.getHoraFin());
+        return mapBloqueoToDTO(actualizado);
+    }
+
+    @Transactional
+    public void eliminarBloqueo(Long profesionalId, Long bloqueoId) {
+        Profesional profesional = buscarEntidadPorId(profesionalId);
+        verificarPropiedadProfesionalSiNoEsAdmin(profesional);
+
+        BloqueoProfesional bloqueo = buscarBloqueoDelProfesional(profesionalId, bloqueoId);
+        bloqueoProfesionalRepository.delete(bloqueo);
+        bloqueoProfesionalRepository.flush();
+        log.info("Bloqueo id={} eliminado físicamente para profesional id={}", bloqueoId, profesionalId);
+    }
+
     // =========================================================================
     // VALIDACIONES DE COHERENCIA Y MAPEOS
     // =========================================================================
+
+    private HorarioProfesional buscarHorarioDelProfesional(Long profesionalId, Long horarioId) {
+        return horarioProfesionalRepository.findByIdAndProfesionalId(horarioId, profesionalId)
+                .orElseThrow(() -> new RecursoNoEncontradoException(
+                        "No se encontró el horario con id: " + horarioId + " para el profesional id: " + profesionalId));
+    }
+
+    private BloqueoProfesional buscarBloqueoDelProfesional(Long profesionalId, Long bloqueoId) {
+        return bloqueoProfesionalRepository.findByIdAndProfesionalId(bloqueoId, profesionalId)
+                .orElseThrow(() -> new RecursoNoEncontradoException(
+                        "No se encontró el bloqueo con id: " + bloqueoId + " para el profesional id: " + profesionalId));
+    }
+
+    private void validarNoSolapamientoHorario(Long profesionalId,
+                                              DiaSemana diaSemana,
+                                              LocalTime horaInicio,
+                                              LocalTime horaFin,
+                                              Long horarioExcluidoId) {
+        List<HorarioProfesional> horariosDia = horarioProfesionalRepository
+                .findByProfesionalIdAndDiaSemanaAndActivoTrue(profesionalId, diaSemana);
+
+        for (HorarioProfesional h : horariosDia) {
+            if (horarioExcluidoId != null && horarioExcluidoId.equals(h.getId())) {
+                continue;
+            }
+            if (horaInicio.isBefore(h.getHoraFin()) && horaFin.isAfter(h.getHoraInicio())) {
+                throw new ReglaNegocioException("Existe superposición horaria con otro bloque configurado para el "
+                        + diaSemana + " (" + h.getHoraInicio() + " - " + h.getHoraFin() + ")");
+            }
+        }
+    }
 
     private void verificarPropiedadProfesionalSiNoEsAdmin(Profesional profesional) {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
@@ -286,10 +514,13 @@ public class ProfesionalService {
         }
     }
 
-    private void validarCoherenciaSedeYServicios(Especialidad especialidad, Consultorio consultorio, Set<Servicio> servicios) {
+    private void validarCoherenciaSedeYServicios(Especialidad especialidad,
+                                                 Consultorio consultorio,
+                                                 Set<Servicio> servicios,
+                                                 boolean exigirServiciosActivos) {
         Long sedeConsultorioId = consultorio.getSede().getId();
         for (Servicio servicio : servicios) {
-            if (Boolean.FALSE.equals(servicio.getActivo())) {
+            if (exigirServiciosActivos && Boolean.FALSE.equals(servicio.getActivo())) {
                 throw new RecursoNoDisponibleException("No se puede habilitar el servicio inactivo '" + servicio.getNombre() + "'");
             }
             if (!especialidad.getId().equals(servicio.getEspecialidad().getId())) {

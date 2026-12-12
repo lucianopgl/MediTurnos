@@ -108,8 +108,32 @@ public class KeycloakAdminClient {
     }
 
     /**
+     * Habilita o deshabilita un usuario existente en Keycloak (baja lógica / reactivación).
+     * Es tolerante a fallos si el usuario no existe en Keycloak o el servicio no está disponible.
+     */
+    public void actualizarEstadoUsuario(String userId, boolean enabled) {
+        if (userId == null || userId.isBlank() || !properties.isEnabled()) {
+            return;
+        }
+        try {
+            String bearer = "Bearer " + obtenerAccessToken();
+            restClient.put()
+                    .uri("/admin/realms/{realm}/users/{userId}", properties.getRealm(), userId)
+                    .header("Authorization", bearer)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(Map.of("enabled", enabled))
+                    .retrieve()
+                    .toBodilessEntity();
+            log.info("Estado de usuario sub={} actualizado en Keycloak a enabled={}", userId, enabled);
+        } catch (Exception ex) {
+            log.warn("No se pudo actualizar estado enabled={} para usuario sub={} en Keycloak: {}",
+                    enabled, userId, ex.getMessage());
+        }
+    }
+
+    /**
      * Elimina un usuario de Keycloak por su UUID ({@code sub}). Utilizado para rollback compensatorio
-     * cuando falla la persistencia transaccional en PostgreSQL.
+     * cuando falla la persistencia transaccional en PostgreSQL y en baja física de profesionales.
      */
     public void eliminarUsuario(String userId) {
         if (userId == null || userId.isBlank() || !properties.isEnabled()) {
@@ -122,9 +146,9 @@ public class KeycloakAdminClient {
                     .header("Authorization", bearer)
                     .retrieve()
                     .toBodilessEntity();
-            log.info("Rollback compensatorio: usuario sub={} eliminado de Keycloak", userId);
+            log.info("Rollback compensatorio / baja física: usuario sub={} eliminado de Keycloak", userId);
         } catch (Exception ex) {
-            log.warn("No se pudo ejecutar rollback compensatorio para usuario sub={} en Keycloak: {}",
+            log.warn("No se pudo ejecutar eliminación para usuario sub={} en Keycloak: {}",
                     userId, ex.getMessage());
         }
     }

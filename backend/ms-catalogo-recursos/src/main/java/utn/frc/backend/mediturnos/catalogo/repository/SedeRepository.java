@@ -9,5 +9,7 @@ public interface SedeRepository extends JpaRepository<Sede, Long> {
 
     boolean existsByNombreIgnoreCase(String nombre);
 
+    boolean existsByNombreIgnoreCaseAndIdNot(String nombre, Long id);
+
     List<Sede> findByActiva(Boolean activa);
 }

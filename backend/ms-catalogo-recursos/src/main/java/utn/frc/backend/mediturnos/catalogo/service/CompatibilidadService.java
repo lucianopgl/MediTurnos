@@ -50,9 +50,18 @@ public class CompatibilidadService {
                     + profesional.getApellido() + " se encuentra inactivo");
         }
 
+        if (Boolean.FALSE.equals(profesional.getEspecialidad().getActiva())) {
+            throw new ReglaNegocioException("La especialidad médica '" + profesional.getEspecialidad().getNombre()
+                    + "' del profesional se encuentra inactiva");
+        }
+
         Servicio servicio = servicioService.buscarEntidadPorId(servicioId);
         if (Boolean.FALSE.equals(servicio.getActivo())) {
             throw new ReglaNegocioException("El servicio médico '" + servicio.getNombre() + "' se encuentra inactivo");
+        }
+        if (Boolean.FALSE.equals(servicio.getEspecialidad().getActiva())) {
+            throw new ReglaNegocioException("La especialidad médica '" + servicio.getEspecialidad().getNombre()
+                    + "' del servicio se encuentra inactiva");
         }
 
         boolean habilitado = profesional.getServiciosHabilitados().stream()

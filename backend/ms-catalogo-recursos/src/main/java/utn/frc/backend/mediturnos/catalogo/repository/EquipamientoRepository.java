@@ -16,5 +16,7 @@ public interface EquipamientoRepository extends JpaRepository<Equipamiento, Long
 
     boolean existsByCodigoInventarioIgnoreCase(String codigoInventario);
 
+    boolean existsByCodigoInventarioIgnoreCaseAndIdNot(String codigoInventario, Long id);
+
     List<Equipamiento> findAllByIdIn(Collection<Long> ids);
 }
