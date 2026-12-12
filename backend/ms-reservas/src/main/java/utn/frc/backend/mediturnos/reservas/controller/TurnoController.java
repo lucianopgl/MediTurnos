@@ -51,6 +51,11 @@ public class TurnoController {
         return ResponseEntity.ok(pago);
     }
 
+    @GetMapping("/{id}/pagos")
+    public ResponseEntity<List<PagoResponseDTO>> listarPagosTurno(@PathVariable Long id) {
+        return ResponseEntity.ok(turnoService.listarPagosTurno(id));
+    }
+
     @PatchMapping("/{id}/cancelacion")
     public ResponseEntity<TurnoResponseDTO> cancelarTurnoPaciente(@PathVariable Long id) {
         return ResponseEntity.ok(turnoService.cancelarTurnoPaciente(id));

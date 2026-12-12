@@ -24,6 +24,8 @@ public class TurnoRequestDTO {
     @NotNull(message = "El servicioId es obligatorio")
     private Long servicioId;
 
+    private Long packPacienteId;
+
     @NotNull(message = "La fecha del turno es obligatoria")
     private LocalDate fecha;
 

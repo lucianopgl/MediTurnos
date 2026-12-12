@@ -4,6 +4,7 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import utn.frc.backend.mediturnos.common.enums.EstadoFinancieroPack;
 import utn.frc.backend.mediturnos.common.enums.EstadoTurno;
 import utn.frc.backend.mediturnos.common.enums.ModalidadAtencion;
 
@@ -32,7 +33,20 @@ public class TurnoResponseDTO {
     private LocalDate fecha;
     private LocalTime horaInicio;
     private LocalTime horaFin;
+    private BigDecimal precioLista;
+    private BigDecimal porcentajeDescuento;
+    private String categoriaClienteNombre;
     private BigDecimal costoAcordado;
+    private BigDecimal montoPagado;
+    private BigDecimal saldoPendiente;
+    private Long packPacienteId;
+    private String packNombre;
+    private Integer numeroSesionPack;
+    private Integer packCantidadSesionesTotal;
+    private Integer packCuotaActualNumero;
+    private Integer packCantidadCuotas;
+    private EstadoFinancieroPack packEstadoFinanciero;
+    private Boolean sesionPackDevuelta;
     private EstadoTurno estado;
     private Boolean pagado;
     private LocalDateTime fechaCreacion;

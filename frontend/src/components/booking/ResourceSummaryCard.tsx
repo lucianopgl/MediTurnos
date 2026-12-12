@@ -16,6 +16,10 @@ export interface ResourceSummaryCardProps {
   servicioNombre: string;
   duracionMinutos: number;
   costo: number;
+  precioLista?: number;
+  porcentajeDescuento?: number;
+  categoriaClienteNombre?: string | null;
+  packNombre?: string | null;
   modalidad?: ModalidadAtencion;
   sedeNombre?: string | null;
   sedeDireccion?: string | null;
@@ -45,6 +49,10 @@ export function ResourceSummaryCard({
   servicioNombre,
   duracionMinutos,
   costo,
+  precioLista,
+  porcentajeDescuento,
+  categoriaClienteNombre,
+  packNombre,
   modalidad,
   sedeNombre,
   sedeDireccion,
@@ -81,9 +89,25 @@ export function ResourceSummaryCard({
             <Clock className="h-3.5 w-3.5" aria-hidden="true" />
             {duracionMinutos} min
           </span>
-          <span className="font-mono-tabular text-title-sm text-ink">
-            {formatArsCurrency(costo)}
-          </span>
+          {packNombre ? (
+            <Badge variant="accent">Cubierto por {packNombre}</Badge>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              {precioLista != null && precioLista > costo && (
+                <span className="font-mono-tabular text-caption text-muted line-through">
+                  {formatArsCurrency(precioLista)}
+                </span>
+              )}
+              <span className="font-mono-tabular text-title-sm text-ink">
+                {formatArsCurrency(costo)}
+              </span>
+              {porcentajeDescuento != null && porcentajeDescuento > 0 && categoriaClienteNombre && (
+                <Badge variant="accent">
+                  {categoriaClienteNombre} −{porcentajeDescuento}%
+                </Badge>
+              )}
+            </div>
+          )}
         </div>
       </div>
 

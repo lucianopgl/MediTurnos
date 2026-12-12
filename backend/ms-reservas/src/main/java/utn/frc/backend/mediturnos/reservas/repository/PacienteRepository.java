@@ -3,9 +3,12 @@ package utn.frc.backend.mediturnos.reservas.repository;
 import org.springframework.data.jpa.repository.JpaRepository;
 import utn.frc.backend.mediturnos.reservas.entity.Paciente;
 
+import java.util.List;
 import java.util.Optional;
 
 public interface PacienteRepository extends JpaRepository<Paciente, Long> {
+
+    List<Paciente> findAllByOrderByApellidoAscNombreAsc();
 
     Optional<Paciente> findByKeycloakSub(String keycloakSub);
 

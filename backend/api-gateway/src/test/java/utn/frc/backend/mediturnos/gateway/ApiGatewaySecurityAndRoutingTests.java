@@ -437,4 +437,56 @@ class ApiGatewaySecurityAndRoutingTests {
                 .exchange()
                 .expectStatus().isOk();
     }
+
+    @Test
+    @DisplayName("Feature Packs y Pagos: matriz de seguridad perimetral en gateway para packs, categorías, saldos y cuentas")
+    void givenRoles_whenAccessingPacksAndPagosEndpoints_thenEnforcesMatrix() {
+        webTestClient
+                .mutateWith(mockJwt().authorities(new SimpleGrantedAuthority("ROL_PACIENTE")))
+                .post()
+                .uri("/api/catalogo/packs")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{\"servicioId\":5,\"nombre\":\"Pack\",\"cantidadSesiones\":4,\"precioTotal\":48000,\"cantidadCuotasDefault\":4}")
+                .exchange()
+                .expectStatus().isForbidden();
+
+        webTestClient
+                .mutateWith(mockJwt().authorities(new SimpleGrantedAuthority("ROL_PROFESIONAL")))
+                .post()
+                .uri("/api/catalogo/packs")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{\"servicioId\":5,\"nombre\":\"Pack\",\"cantidadSesiones\":4,\"precioTotal\":48000,\"cantidadCuotasDefault\":4}")
+                .exchange()
+                .expectStatus().isOk();
+
+        webTestClient
+                .mutateWith(mockJwt().authorities(new SimpleGrantedAuthority("ROL_PACIENTE")))
+                .get()
+                .uri("/api/reservas/cuentas-corrientes/mi-cuenta")
+                .exchange()
+                .expectStatus().isOk();
+
+        webTestClient
+                .mutateWith(mockJwt().authorities(new SimpleGrantedAuthority("ROL_PACIENTE")))
+                .get()
+                .uri("/api/reservas/resumen-financiero")
+                .exchange()
+                .expectStatus().isForbidden();
+
+        webTestClient
+                .mutateWith(mockJwt().authorities(new SimpleGrantedAuthority("ROL_PROFESIONAL")))
+                .get()
+                .uri("/api/reservas/resumen-financiero")
+                .exchange()
+                .expectStatus().isOk();
+
+        webTestClient
+                .mutateWith(mockJwt().authorities(new SimpleGrantedAuthority("ROL_PROFESIONAL")))
+                .post()
+                .uri("/api/reservas/turnos/1/pagos")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{\"medioPago\":\"EFECTIVO\",\"monto\":15000}")
+                .exchange()
+                .expectStatus().isCreated();
+    }
 }

@@ -46,4 +46,10 @@ public class PacienteController {
     public ResponseEntity<PacienteResponseDTO> obtenerPorId(@PathVariable Long id) {
         return ResponseEntity.ok(pacienteService.obtenerPorId(id));
     }
+
+    @GetMapping
+    public ResponseEntity<java.util.List<PacienteResponseDTO>> listarPacientes(
+            @RequestParam(required = false) String q) {
+        return ResponseEntity.ok(pacienteService.listarPacientes(q));
+    }
 }

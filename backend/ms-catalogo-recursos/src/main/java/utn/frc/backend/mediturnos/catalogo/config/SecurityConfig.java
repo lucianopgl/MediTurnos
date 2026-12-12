@@ -114,6 +114,14 @@ public class SecurityConfig {
                         // Compatibilidad de Recursos (RN-01 y RN-02 para ms-reservas y clientes autorizados)
                         .requestMatchers(HttpMethod.GET, "/api/catalogo/compatibilidad").authenticated()
 
+                        // Ofertas de Packs de Sesiones
+                        .requestMatchers(HttpMethod.GET, "/api/catalogo/packs").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/catalogo/packs/*").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/catalogo/packs").hasAnyAuthority("ROL_ADMIN", "ROL_PROFESIONAL")
+                        .requestMatchers(HttpMethod.PUT, "/api/catalogo/packs/*").hasAnyAuthority("ROL_ADMIN", "ROL_PROFESIONAL")
+                        .requestMatchers(HttpMethod.PATCH, "/api/catalogo/packs/*/estado").hasAnyAuthority("ROL_ADMIN", "ROL_PROFESIONAL")
+                        .requestMatchers(HttpMethod.DELETE, "/api/catalogo/packs/*").hasAnyAuthority("ROL_ADMIN", "ROL_PROFESIONAL")
+
                         // Cualquier otra petición debe estar autenticada
                         .anyRequest().authenticated()
                 )

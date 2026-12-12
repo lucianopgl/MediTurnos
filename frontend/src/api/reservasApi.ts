@@ -1,21 +1,33 @@
 import type { EstadoTurno } from '@/styles/designTokens';
 import type {
+  AsignarCategoriaPacienteRequestDTO,
   CancelacionBloqueProfesionalRequestDTO,
   CancelacionBloqueProfesionalResponseDTO,
+  CategoriaClienteRequestDTO,
+  CategoriaClienteResponseDTO,
   CierreAtencionRequestDTO,
+  CuentaCorrienteClienteDTO,
+  DevolucionSesionPackRequestDTO,
   EstadoEnvioNotificacion,
+  EstadoPackPaciente,
   EstadoRecursoCatalogoRequestDTO,
   EstadoRecursoCatalogoResponseDTO,
   ImpactoRecursoTurnosDTO,
+  MiCuentaPacienteDTO,
   ModalidadAtencion,
   NotificacionResponseDTO,
+  PackPacienteRequestDTO,
+  PackPacienteResponseDTO,
   PacientePerfilUpdateRequestDTO,
   PacienteRequestDTO,
   PacienteResponseDTO,
+  PagoPackRequestDTO,
   PagoRequestDTO,
   PagoResponseDTO,
   RegistroPacienteRequestDTO,
   ReprogramacionTurnoRequestDTO,
+  ResumenFinancieroProfesionalDTO,
+  TarifaPacienteDTO,
   TipoRecursoCatalogo,
   TurnoRequestDTO,
   TurnoResponseDTO,
@@ -43,6 +55,10 @@ export const reservasApi = {
     }),
   obtenerPacientePorId: (id: number) =>
     apiRequest<PacienteResponseDTO>(`/reservas/pacientes/${id}`),
+  listarPacientes: (q?: string) =>
+    apiRequest<PacienteResponseDTO[]>('/reservas/pacientes', {
+      query: q ? { q } : undefined,
+    }),
 
   // Turnos (FUNC-07, FUNC-08, FUNC-09, FUNC-10, FUNC-11, FUNC-12)
   solicitarTurno: (payload: TurnoRequestDTO) =>
@@ -68,6 +84,8 @@ export const reservasApi = {
       method: 'POST',
       body: payload,
     }),
+  listarPagosTurno: (id: number) =>
+    apiRequest<PagoResponseDTO[]>(`/reservas/turnos/${id}/pagos`),
   cancelarTurnoPaciente: (id: number) =>
     apiRequest<TurnoResponseDTO>(`/reservas/turnos/${id}/cancelacion`, {
       method: 'PATCH',
@@ -92,7 +110,7 @@ export const reservasApi = {
     try {
       return await apiRequest<TurnoResponseDTO>(`/reservas/turnos/${id}/cierre-atencion`, {
         method: 'PATCH',
-        body: { asistio: payload.asistio },
+        body: payload,
       });
     } catch (err) {
       const needsLegacyResultado =
@@ -136,5 +154,77 @@ export const reservasApi = {
   eliminarRecursoSeguro: (tipo: TipoRecursoCatalogo, id: number) =>
     apiRequest<void>(`/reservas/recursos/${tipo}/${id}`, {
       method: 'DELETE',
+    }),
+
+  // Categorías de Clientes, Descuentos y Tarifa
+  listarCategoriasCliente: (profesionalId?: number) =>
+    apiRequest<CategoriaClienteResponseDTO[]>('/reservas/categorias-cliente', {
+      query: profesionalId != null ? { profesionalId } : undefined,
+    }),
+  crearCategoriaCliente: (payload: CategoriaClienteRequestDTO) =>
+    apiRequest<CategoriaClienteResponseDTO>('/reservas/categorias-cliente', {
+      method: 'POST',
+      body: payload,
+    }),
+  actualizarCategoriaCliente: (id: number, payload: CategoriaClienteRequestDTO) =>
+    apiRequest<CategoriaClienteResponseDTO>(`/reservas/categorias-cliente/${id}`, {
+      method: 'PUT',
+      body: payload,
+    }),
+  eliminarCategoriaCliente: (id: number) =>
+    apiRequest<void>(`/reservas/categorias-cliente/${id}`, {
+      method: 'DELETE',
+    }),
+  asignarCategoriaPaciente: (pacienteId: number, payload: AsignarCategoriaPacienteRequestDTO) =>
+    apiRequest<Record<string, unknown>>(`/reservas/pacientes/${pacienteId}/categoria-profesional`, {
+      method: 'PUT',
+      body: payload,
+    }),
+  obtenerTarifaPaciente: (pacienteId: number, profesionalId: number, servicioId: number) =>
+    apiRequest<TarifaPacienteDTO>(`/reservas/pacientes/${pacienteId}/tarifa`, {
+      query: { profesionalId, servicioId },
+    }),
+
+  // Packs de Sesiones y Cuotas
+  listarPacksPaciente: (params?: {
+    pacienteId?: number;
+    profesionalId?: number;
+    estado?: EstadoPackPaciente;
+  }) =>
+    apiRequest<PackPacienteResponseDTO[]>('/reservas/packs-paciente', {
+      query: params,
+    }),
+  obtenerPackPaciente: (id: number) =>
+    apiRequest<PackPacienteResponseDTO>(`/reservas/packs-paciente/${id}`),
+  otorgarOAdquirirPack: (payload: PackPacienteRequestDTO) =>
+    apiRequest<PackPacienteResponseDTO>('/reservas/packs-paciente', {
+      method: 'POST',
+      body: payload,
+    }),
+  registrarPagoPack: (packId: number, payload: PagoPackRequestDTO) =>
+    apiRequest<PagoResponseDTO>(`/reservas/packs-paciente/${packId}/pagos`, {
+      method: 'POST',
+      body: payload,
+    }),
+  devolverSesionPack: (packId: number, payload: DevolucionSesionPackRequestDTO) =>
+    apiRequest<PackPacienteResponseDTO>(`/reservas/packs-paciente/${packId}/sesiones-devolucion`, {
+      method: 'PATCH',
+      body: payload,
+    }),
+
+  // Cuentas Corrientes y Resumen Financiero Base
+  listarCuentasCorrientes: (profesionalId?: number) =>
+    apiRequest<CuentaCorrienteClienteDTO[]>('/reservas/cuentas-corrientes', {
+      query: profesionalId != null ? { profesionalId } : undefined,
+    }),
+  obtenerMiCuentaPaciente: () =>
+    apiRequest<MiCuentaPacienteDTO>('/reservas/cuentas-corrientes/mi-cuenta'),
+  obtenerResumenFinanciero: (params?: {
+    profesionalId?: number;
+    desde?: string;
+    hasta?: string;
+  }) =>
+    apiRequest<ResumenFinancieroProfesionalDTO>('/reservas/resumen-financiero', {
+      query: params,
     }),
 };

@@ -1,4 +1,5 @@
 export { CalendarGrid, type CalendarGridProps } from './CalendarGrid';
+export { CuotaStatusBadge, FinancialStatusBadge } from './FinancialStatusBadge';
 export {
   ResourceSummaryCard,
   type ResourceSummaryCardProps,

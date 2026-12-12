@@ -6,10 +6,11 @@ import { AlertBanner, Card, Select } from '@/components/ui';
 import type { ProfesionalResponseDTO } from '@/types/api';
 import { ProfesionalAgendaView } from './ProfesionalAgendaView';
 import { ProfesionalBloqueoView } from './ProfesionalBloqueoView';
+import { ProfesionalClientesPacksView } from './ProfesionalClientesPacksView';
 import { ProfesionalHorariosView } from './ProfesionalHorariosView';
 import { ProfesionalPerfilView } from './ProfesionalPerfilView';
 
-export type ProfesionalSection = 'agenda' | 'horarios' | 'bloqueos' | 'perfil';
+export type ProfesionalSection = 'agenda' | 'clientes-packs' | 'horarios' | 'bloqueos' | 'perfil';
 
 export function ProfesionalWorkspace({ section }: { section: ProfesionalSection }) {
   const { session } = useAuth();
@@ -95,6 +96,7 @@ export function ProfesionalWorkspace({ section }: { section: ProfesionalSection 
       )}
 
       {section === 'agenda' && <ProfesionalAgendaView profesional={activeProf} />}
+      {section === 'clientes-packs' && <ProfesionalClientesPacksView profesional={activeProf} />}
       {section === 'horarios' && <ProfesionalHorariosView profesional={activeProf} />}
       {section === 'bloqueos' && <ProfesionalBloqueoView profesional={activeProf} />}
       {section === 'perfil' && (

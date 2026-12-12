@@ -14,6 +14,8 @@ import type {
   HorarioProfesionalRequestDTO,
   HorarioProfesionalResponseDTO,
   ModalidadAtencion,
+  PackOfertaDTO,
+  PackOfertaRequestDTO,
   ProfesionalConsultoriosRequestDTO,
   ProfesionalEdicionRequestDTO,
   ProfesionalPerfilUpdateRequestDTO,
@@ -274,5 +276,31 @@ export const catalogoApi = {
   }) =>
     apiRequest<CompatibilidadRecursoDTO>('/catalogo/compatibilidad', {
       query: params,
+    }),
+
+  // Ofertas de Packs de Sesiones
+  listarPacks: (params?: { profesionalId?: number; servicioId?: number; activo?: boolean }) =>
+    apiRequest<PackOfertaDTO[]>('/catalogo/packs', {
+      query: params,
+    }),
+  obtenerPack: (id: number) => apiRequest<PackOfertaDTO>(`/catalogo/packs/${id}`),
+  crearPack: (payload: PackOfertaRequestDTO) =>
+    apiRequest<PackOfertaDTO>('/catalogo/packs', {
+      method: 'POST',
+      body: payload,
+    }),
+  actualizarPack: (id: number, payload: PackOfertaRequestDTO) =>
+    apiRequest<PackOfertaDTO>(`/catalogo/packs/${id}`, {
+      method: 'PUT',
+      body: payload,
+    }),
+  actualizarEstadoPack: (id: number, payload: EstadoActivoRequestDTO) =>
+    apiRequest<PackOfertaDTO>(`/catalogo/packs/${id}/estado`, {
+      method: 'PATCH',
+      body: payload,
+    }),
+  eliminarPack: (id: number) =>
+    apiRequest<void>(`/catalogo/packs/${id}`, {
+      method: 'DELETE',
     }),
 };

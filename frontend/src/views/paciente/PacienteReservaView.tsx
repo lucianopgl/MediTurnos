@@ -22,6 +22,7 @@ import type {
   ProfesionalResponseDTO,
   SedeResponseDTO,
   ServicioResponseDTO,
+  TarifaPacienteDTO,
   TurnoResponseDTO,
 } from '@/types/api';
 
@@ -78,6 +79,8 @@ export function PacienteReservaView({ onGoToTurnos, onGoToPerfil }: PacienteRese
 
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [direccionDomicilio, setDireccionDomicilio] = useState('');
+  const [tarifa, setTarifa] = useState<TarifaPacienteDTO | null>(null);
+  const [selectedPackId, setSelectedPackId] = useState<string>('');
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<ReturnType<typeof formatApiError> | null>(null);
   const [createdTurno, setCreatedTurno] = useState<TurnoResponseDTO | null>(null);
@@ -213,6 +216,42 @@ export function PacienteReservaView({ onGoToTurnos, onGoToPerfil }: PacienteRese
     () => slots.find((s) => s.horaInicio === selectedHora) ?? null,
     [slots, selectedHora],
   );
+
+  // Cargar tarifa personalizada (categoría/descuento y packs disponibles) cuando cambia profesional o servicio
+  useEffect(() => {
+    if (!miPerfil?.id || !selectedProfesionalId || !selectedServicioId) {
+      setTarifa(null);
+      setSelectedPackId('');
+      return;
+    }
+    let active = true;
+    reservasApi
+      .obtenerTarifaPaciente(
+        miPerfil.id,
+        Number(selectedProfesionalId),
+        Number(selectedServicioId),
+      )
+      .then((dto) => {
+        if (!active) return;
+        setTarifa(dto);
+        setSelectedPackId((prev) => {
+          if (prev && dto.packsActivosDisponibles.some((pk) => String(pk.id) === prev)) {
+            return prev;
+          }
+          return '';
+        });
+      })
+      .catch(() => {
+        if (active) {
+          setTarifa(null);
+          setSelectedPackId('');
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [miPerfil?.id, selectedProfesionalId, selectedServicioId, createdTurno?.id]);
 
   // Prevalidación síncrona FUNC-05 (GET /api/catalogo/compatibilidad) al elegir hora
   useEffect(() => {
@@ -391,6 +430,12 @@ export function PacienteReservaView({ onGoToTurnos, onGoToPerfil }: PacienteRese
     setConfirmOpen(true);
   };
 
+  const selectedPack = useMemo(
+    () =>
+      tarifa?.packsActivosDisponibles.find((pk) => String(pk.id) === selectedPackId) ?? null,
+    [tarifa, selectedPackId],
+  );
+
   const handleConfirmReserva = async () => {
     if (!selectedProfesionalId || !selectedServicioId || !selectedDate || !selectedHora) return;
     if (esDomicilioSeleccionado && !direccionDomicilio.trim()) return;
@@ -400,6 +445,7 @@ export function PacienteReservaView({ onGoToTurnos, onGoToPerfil }: PacienteRese
       const creado = await reservasApi.solicitarTurno({
         profesionalId: Number(selectedProfesionalId),
         servicioId: Number(selectedServicioId),
+        packPacienteId: selectedPack ? selectedPack.id : undefined,
         fecha: selectedDate,
         horaInicio: selectedHora,
         direccionDomicilio: esDomicilioSeleccionado ? direccionDomicilio.trim() : undefined,
@@ -449,7 +495,9 @@ export function PacienteReservaView({ onGoToTurnos, onGoToPerfil }: PacienteRese
           title="Turno reservado"
           action={
             <Button variant="secondary" size="sm" onClick={onGoToTurnos}>
-              Ir a Mis Turnos y pagar ({formatArs(createdTurno.costoAcordado)})
+              {createdTurno.packPacienteId
+                ? 'Ir a Mis Turnos (Confirmado por Pack)'
+                : `Ir a Mis Turnos y pagar (${formatArs(createdTurno.costoAcordado)})`}
             </Button>
           }
         >
@@ -459,7 +507,10 @@ export function PacienteReservaView({ onGoToTurnos, onGoToPerfil }: PacienteRese
           {createdTurno.modalidad === 'DOMICILIO' && createdTurno.direccionDomicilio
             ? ` (A domicilio en ${createdTurno.direccionDomicilio})`
             : ''}
-          . Recordá abonar el turno para confirmarlo definitivamente.
+          .{' '}
+          {createdTurno.packPacienteId
+            ? `Quedó confirmada usando la sesión ${createdTurno.numeroSesionPack ?? ''}/${createdTurno.packCantidadSesionesTotal ?? ''} de tu pack.`
+            : 'Recordá abonar el turno para confirmarlo definitivamente.'}
         </AlertBanner>
       )}
 
@@ -541,13 +592,25 @@ export function PacienteReservaView({ onGoToTurnos, onGoToPerfil }: PacienteRese
       {activeServicio && activeProfesional ? (
         <Card variant="elevated" padding="none" className="overflow-hidden">
           <div className="grid grid-cols-1 divide-y divide-hairline lg:grid-cols-12 lg:divide-x lg:divide-y-0">
-            <div className="p-4 sm:p-6 lg:col-span-4">
+            <div className="p-4 sm:p-6 lg:col-span-4 space-y-4">
               <ResourceSummaryCard
                 profesionalNombre={`${activeProfesional.nombre} ${activeProfesional.apellido}`}
                 especialidad={activeProfesional.especialidadNombre}
                 servicioNombre={activeServicio.nombre}
                 duracionMinutos={activeServicio.duracionMinutos}
-                costo={activeServicio.costo}
+                costo={
+                  selectedPack
+                    ? 0
+                    : (tarifa?.precioFinal ?? compatibilidad?.costo ?? activeServicio.costo)
+                }
+                precioLista={tarifa?.precioLista ?? activeServicio.costo}
+                porcentajeDescuento={tarifa?.porcentajeDescuento}
+                categoriaClienteNombre={tarifa?.categoriaClienteNombre}
+                packNombre={
+                  selectedPack
+                    ? `${selectedPack.nombrePack} (Sesión ${selectedPack.sesionesConsumidas + 1}/${selectedPack.cantidadSesionesTotal})`
+                    : null
+                }
                 modalidad={summaryProps.modalidad}
                 sedeNombre={summaryProps.sedeNombre}
                 sedeDireccion={summaryProps.sedeDireccion}
@@ -563,6 +626,31 @@ export function PacienteReservaView({ onGoToTurnos, onGoToPerfil }: PacienteRese
                 selectedDateLabel={selectedDate}
                 selectedHora={selectedHora}
               />
+
+              {tarifa && tarifa.packsActivosDisponibles.length > 0 && (
+                <div className="rounded-lg border border-brand-accent-border bg-brand-accent-soft p-3.5 space-y-2">
+                  <Select
+                    label="Modalidad de cobro para este turno"
+                    value={selectedPackId}
+                    onChange={(e) => setSelectedPackId(e.target.value)}
+                    options={[
+                      {
+                        value: '',
+                        label: `Turno (${formatArs(tarifa.precioFinal)})`,
+                      },
+                      ...tarifa.packsActivosDisponibles.map((pk) => ({
+                        value: String(pk.id),
+                        label: `Usar pack: ${pk.nombrePack} (${pk.sesionesRestantes} disp.)`,
+                      })),
+                    ]}
+                  />
+                  {tarifa.saldoFavorDisponible > 0 && !selectedPack && (
+                    <div className="text-caption text-brand-accent">
+                      Tenés <span className="font-mono-tabular">{formatArs(tarifa.saldoFavorDisponible)}</span> a favor con este profesional para usar al pagar.
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="p-4 sm:p-6 lg:col-span-4">
@@ -718,7 +806,13 @@ export function PacienteReservaView({ onGoToTurnos, onGoToPerfil }: PacienteRese
             <div className="flex justify-between gap-4 rounded-md bg-surface-soft px-4 py-2.5">
               <span className="text-muted">Importe</span>
               <span className="font-mono-tabular text-ink">
-                {formatArs(compatibilidad?.costo ?? activeServicio.costo)}
+                {selectedPack
+                  ? `Incluido en ${selectedPack.nombrePack} (Sesión ${selectedPack.sesionesConsumidas + 1}/${selectedPack.cantidadSesionesTotal})`
+                  : `${formatArs(tarifa?.precioFinal ?? compatibilidad?.costo ?? activeServicio.costo)}${
+                      tarifa && tarifa.porcentajeDescuento > 0
+                        ? ` (${tarifa.categoriaClienteNombre} -${tarifa.porcentajeDescuento}%)`
+                        : ''
+                    }`}
               </span>
             </div>
 
