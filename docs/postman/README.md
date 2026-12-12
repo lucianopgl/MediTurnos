@@ -1,6 +1,6 @@
-# 📮 Guía de Pruebas Integrales con Postman y Newman — MediTurnos API
+# 📮 Guía de Documentación y Pruebas Integrales con Postman y Newman — MediTurnos API (MMP)
 
-Esta carpeta contiene la **Suite de Pruebas de Integración y Casos de Verificación E2E** para el sistema **MediTurnos API** (Grupo 06 — Comisión 3K4 — UTN FRC), diseñadas para ser ejecutadas directamente a través del **API Gateway** (`http://localhost:8080`) contra el entorno de contenedores Docker.
+Esta carpeta contiene la **Documentación Ejecutable de Endpoints (MMP)** y la **Suite de Pruebas de Integración E2E** para **MediTurnos API**, diseñadas para ser ejecutadas directamente a través del **API Gateway** (`http://localhost:8080`) contra el entorno de contenedores Docker.
 
 ---
 
@@ -8,12 +8,12 @@ Esta carpeta contiene la **Suite de Pruebas de Integración y Casos de Verificac
 
 1. **`MediTurnos_API.postman_collection.json`** *(Suite E2E de Reglas de Negocio)*:
    - Colección v2.1 de Postman con **25 peticiones organizadas en 5 fases lógicas**.
-   - Valida de extremo a extremo los criterios de verificación de la cátedra (**CV-01 a CV-08**) y las reglas de negocio (**RN-01 a RN-08**), incluyendo rechazos esperados (`401`, `403`, `409`, `422`).
+   - Valida de extremo a extremo los criterios de calidad y arquitectura (**CV-01 a CV-08**) y las reglas de negocio (**RN-01 a RN-08**), incluyendo rechazos esperados (`401`, `403`, `409`, `422`).
    - Contiene scripts de pre-solicitud (`Pre-request Scripts`) y validaciones automáticas (`Tests`) con aserciones `pm.test` en JavaScript.
 
-2. **`MediTurnos_Endpoints_Referencia.postman_collection.json`** *(Catálogo Completo de Endpoints 31/31)*:
-   - Colección v2.1 de Postman con **37 peticiones** (5 tokens OIDC + Actuator Health del Gateway + los **31 endpoints REST completos**: 19 de `ms-catalogo-recursos` y 12 de `ms-reservas`) organizadas por microservicio y controlador.
-   - Pensada tanto para demostrar cada endpoint individualmente frente al tribunal como para correrla completa en *Collection Runner* o Newman sin alterar los turnos semilla.
+2. **`MediTurnos_Endpoints_Referencia.postman_collection.json`** *(Documentación Completa MMP — 65/65 Endpoints REST)*:
+   - Colección v2.1 de Postman con **74 peticiones ejecutables** (5 tokens OIDC de Keycloak + Actuator Health del Gateway + los **65 endpoints REST completos**: **48** de `ms-catalogo-recursos` con ABMC completo, perfil profesional, horarios y bloqueos, y **17** de `ms-reservas` incluyendo auto-registro público de pacientes, actualización de perfil, ciclo completo de turnos/pagos, notificaciones y orquestación cross-schema de bajas y eliminaciones seguras).
+   - Pensada tanto como **documentación viva del MMP** (payloads, roles, códigos HTTP y respuestas esperadas) como para correrse completa en *Collection Runner* o Newman limpiando los recursos temporales que crea.
 
 3. **`MediTurnos_Google_Calendar.postman_collection.json`** *(Integración Google Calendar)*:
    - Colección v2.1 de Postman con **13 peticiones en 6 carpetas**: recorre el ciclo de vida de un turno (reserva → pago → bloqueo médico → reprogramación → cancelación) y verifica en la auditoría de notificaciones la fila del canal `GOOGLE_CALENDAR` de cada paso, y que Telegram siga notificando en paralelo.
@@ -59,7 +59,7 @@ npx newman run docs/postman/MediTurnos_API.postman_collection.json \
     -e docs/postman/MediTurnos_Local_Docker.postman_environment.json \
     --color on
 
-# 2. Catálogo Completo de Referencia (31/31 Endpoints REST)
+# 2. Documentación Completa de Referencia MMP (65/65 Endpoints REST)
 npx newman run docs/postman/MediTurnos_Endpoints_Referencia.postman_collection.json \
     -e docs/postman/MediTurnos_Local_Docker.postman_environment.json \
     --color on
@@ -96,7 +96,21 @@ npx newman run docs/postman/MediTurnos_Google_Calendar.postman_collection.json \
 
 ---
 
+## 📘 Cobertura Documentada en `MediTurnos_Endpoints_Referencia` (MMP)
+
+| Microservicio | Subcarpeta | Cobertura Documentada |
+| :--- | :--- | :--- |
+| **`ms-catalogo-recursos`** (`48 endpoints`) | `02.1` a `02.5` (Sedes, Consultorios, Equipamientos, Especialidades, Servicios) | Alta `POST`, consulta por lista/ID `GET`, edición `PUT`, baja lógica `PATCH .../estado` o `.../estado-operativo`, y baja física de Fase 2 `DELETE`. |
+| | `02.6` Profesionales, Horarios y Bloqueos | ABMC completo de profesionales (sincronizado con Keycloak), `/profesionales/mi-perfil` (`GET`/`PATCH`), nómina de servicios (`PUT`), horarios semanales (`POST`/`GET`/`PUT`/`PATCH estado`/`DELETE`) y bloqueos puntuales (`POST`/`PUT`/`DELETE`). |
+| | `02.7` Compatibilidad | Evaluación estática/parametrizada `GET /compatibilidad` (`RN-01`, `RN-02`). |
+| **`ms-reservas`** (`17 endpoints`) | `03.1` Pacientes | Auto-registro público `POST /pacientes/registro` (Keycloak + BD), alta `POST /pacientes`, perfil propio `GET`/`PATCH /pacientes/mi-perfil` y consulta por ID. |
+| | `03.2` Turnos y Pagos | Reserva tripartita (`RN-03`), pagos (`RN-04`), cancelación 24h (`RN-05`), bloqueo de agenda (`RN-06`), reprogramación sin doble cobro (`RN-07`) y cierre de atención (`FUNC-12`). |
+| | `03.3` Notificaciones | Historial auditable Telegram y Google Calendar (`RN-08`). |
+| | `03.4` Orquestador de Recursos (MMP) | `GET /recursos/{tipo}/{id}/impacto-turnos`, `PATCH /recursos/{tipo}/{id}/estado` (baja lógica + transición a `PENDIENTE_REPROGRAMACION` + alertas `RN-08`) y `DELETE /recursos/{tipo}/{id}` (bloqueado con `409 INTEGRIDAD_RESERVAS` si existen turnos históricos). |
+
+---
+
 ## 🛡️ Principios Cumplidos en los Contratos (`API-01`)
 
-- **Prohibición de Verbos en las URLs:** Todas las rutas usan sustantivos que representan recursos (`/api/catalogo/sedes`, `/api/catalogo/consultorios`, `/api/catalogo/compatibilidad`, `/api/reservas/turnos/{id}/pagos`, `/api/reservas/turnos/cancelacion-bloque-profesional`, `/api/reservas/turnos/{id}/reprogramacion`, `/api/reservas/turnos/{id}/cancelacion`, `/api/reservas/turnos/{id}/cierre-atencion`). La semántica de la operación se define exclusivamente mediante el verbo HTTP (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`).
-- **Formato Unificado de Errores:** Todos los rechazos de seguridad del Gateway y de negocio de los microservicios devuelven la estructura `ErrorResponseDTO` (`timestamp`, `status`, `error`, `ruleCode`, `message`, `path`, `correlationId`, `validationErrors`).
+- **Prohibición de Verbos en las URLs:** Todas las rutas usan sustantivos que representan recursos (`/api/catalogo/sedes`, `/api/catalogo/consultorios`, `/api/catalogo/compatibilidad`, `/api/reservas/turnos/{id}/pagos`, `/api/reservas/turnos/cancelacion-bloque-profesional`, `/api/reservas/turnos/{id}/reprogramacion`, `/api/reservas/turnos/{id}/cancelacion`, `/api/reservas/turnos/{id}/cierre-atencion`, `/api/reservas/recursos/{tipo}/{id}/impacto-turnos`, `/api/reservas/recursos/{tipo}/{id}/estado`). La semántica de la operación se define exclusivamente mediante el verbo HTTP (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`).
+- **Formato Unificado de Errores:** Todos los rechazos de seguridad del Gateway y de negocio de los microservicios devuelven la estructura `ErrorResponseDTO` (`timestamp`, `status`, `error`, `ruleCode`, `message`, `path`, `correlationId`, `validationErrors`), incluyendo códigos de integridad cross-schema (`BAJA_LOGICA_REQUERIDA`, `INTEGRIDAD_CATALOGO`, `INTEGRIDAD_RESERVAS`).

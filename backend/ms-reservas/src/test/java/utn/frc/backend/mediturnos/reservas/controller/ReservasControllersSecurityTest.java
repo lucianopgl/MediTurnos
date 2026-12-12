@@ -10,17 +10,25 @@ import org.springframework.http.MediaType;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
+import utn.frc.backend.mediturnos.reservas.dto.EstadoRecursoCatalogoRequestDTO;
+import utn.frc.backend.mediturnos.reservas.dto.EstadoRecursoCatalogoResponseDTO;
+import utn.frc.backend.mediturnos.reservas.dto.ImpactoRecursoTurnosDTO;
 import utn.frc.backend.mediturnos.reservas.dto.PacientePerfilUpdateRequestDTO;
 import utn.frc.backend.mediturnos.reservas.dto.PacienteResponseDTO;
 import utn.frc.backend.mediturnos.reservas.dto.RegistroPacienteRequestDTO;
+import utn.frc.backend.mediturnos.reservas.dto.TipoRecursoCatalogo;
 import utn.frc.backend.mediturnos.reservas.service.NotificacionService;
 import utn.frc.backend.mediturnos.reservas.service.PacienteService;
+import utn.frc.backend.mediturnos.reservas.service.RecursoCatalogoOrquestadorService;
 import utn.frc.backend.mediturnos.reservas.service.TurnoService;
 
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -43,6 +51,9 @@ class ReservasControllersSecurityTest {
 
     @MockBean
     private NotificacionService notificacionService;
+
+    @MockBean
+    private RecursoCatalogoOrquestadorService recursoCatalogoOrquestadorService;
 
     @Test
     @DisplayName("CV-08: Petición sin token JWT debe retornar 401 Unauthorized")
@@ -158,5 +169,72 @@ class ReservasControllersSecurityTest {
                         """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.telefonoWhatsapp").value("+5493515551111"));
+    }
+
+    @Test
+    @DisplayName("MMP: Endpoints de orquestación /api/reservas/recursos/** restringidos a ROL_ADMIN")
+    @WithMockUser(username = "paciente", authorities = {"ROL_PACIENTE"})
+    void testOrquestadorRecursosBloqueadoParaPaciente() throws Exception {
+        mockMvc.perform(get("/api/reservas/recursos/SEDE/1/impacto-turnos"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(patch("/api/reservas/recursos/SEDE/1/estado")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"activo\":false}"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(delete("/api/reservas/recursos/SEDE/1"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("MMP: ROL_PROFESIONAL tampoco puede orquestar bajas de catálogo -> 403 Forbidden")
+    @WithMockUser(username = "prof", authorities = {"ROL_PROFESIONAL"})
+    void testOrquestadorRecursosBloqueadoParaProfesional() throws Exception {
+        mockMvc.perform(patch("/api/reservas/recursos/EQUIPAMIENTO/1/estado")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"activo\":false}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("MMP: ROL_ADMIN puede consultar impacto, cambiar estado orquestado y eliminar seguro")
+    @WithMockUser(username = "admin", authorities = {"ROL_ADMIN"})
+    void testOrquestadorRecursosPermitidoParaAdmin() throws Exception {
+        when(recursoCatalogoOrquestadorService.consultarImpacto(TipoRecursoCatalogo.SEDE, 1L))
+                .thenReturn(ImpactoRecursoTurnosDTO.builder()
+                        .tipoRecurso(TipoRecursoCatalogo.SEDE)
+                        .recursoId(1L)
+                        .totalTurnosHistoricos(2L)
+                        .turnosFuturosActivos(1)
+                        .eliminacionFisicaPermitida(false)
+                        .build());
+
+        when(recursoCatalogoOrquestadorService.actualizarEstadoRecurso(
+                eq(TipoRecursoCatalogo.SEDE), eq(1L), any(EstadoRecursoCatalogoRequestDTO.class)))
+                .thenReturn(EstadoRecursoCatalogoResponseDTO.builder()
+                        .tipoRecurso(TipoRecursoCatalogo.SEDE)
+                        .recursoId(1L)
+                        .activo(false)
+                        .reprogramacionAplicada(true)
+                        .cantidadTurnosAfectados(1)
+                        .turnosAfectadosIds(List.of(99L))
+                        .build());
+
+        doNothing().when(recursoCatalogoOrquestadorService).eliminarRecursoSeguro(TipoRecursoCatalogo.EQUIPAMIENTO, 5L);
+
+        mockMvc.perform(get("/api/reservas/recursos/SEDE/1/impacto-turnos"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalTurnosHistoricos").value(2L))
+                .andExpect(jsonPath("$.eliminacionFisicaPermitida").value(false));
+
+        mockMvc.perform(patch("/api/reservas/recursos/SEDE/1/estado")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"activo\":false,\"reprogramarTurnosFuturos\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.cantidadTurnosAfectados").value(1));
+
+        mockMvc.perform(delete("/api/reservas/recursos/EQUIPAMIENTO/5"))
+                .andExpect(status().isNoContent());
     }
 }

@@ -4,6 +4,9 @@ import type {
   CancelacionBloqueProfesionalResponseDTO,
   CierreAtencionRequestDTO,
   EstadoEnvioNotificacion,
+  EstadoRecursoCatalogoRequestDTO,
+  EstadoRecursoCatalogoResponseDTO,
+  ImpactoRecursoTurnosDTO,
   NotificacionResponseDTO,
   PacientePerfilUpdateRequestDTO,
   PacienteRequestDTO,
@@ -12,6 +15,7 @@ import type {
   PagoResponseDTO,
   RegistroPacienteRequestDTO,
   ReprogramacionTurnoRequestDTO,
+  TipoRecursoCatalogo,
   TurnoRequestDTO,
   TurnoResponseDTO,
 } from '@/types/api';
@@ -113,5 +117,22 @@ export const reservasApi = {
   }) =>
     apiRequest<NotificacionResponseDTO[]>('/reservas/notificaciones', {
       query: params,
+    }),
+
+  // Orquestación de baja lógica / eliminación segura de recursos de catálogo
+  consultarImpactoRecurso: (tipo: TipoRecursoCatalogo, id: number) =>
+    apiRequest<ImpactoRecursoTurnosDTO>(`/reservas/recursos/${tipo}/${id}/impacto-turnos`),
+  actualizarEstadoRecursoOrquestado: (
+    tipo: TipoRecursoCatalogo,
+    id: number,
+    payload: EstadoRecursoCatalogoRequestDTO,
+  ) =>
+    apiRequest<EstadoRecursoCatalogoResponseDTO>(`/reservas/recursos/${tipo}/${id}/estado`, {
+      method: 'PATCH',
+      body: payload,
+    }),
+  eliminarRecursoSeguro: (tipo: TipoRecursoCatalogo, id: number) =>
+    apiRequest<void>(`/reservas/recursos/${tipo}/${id}`, {
+      method: 'DELETE',
     }),
 };

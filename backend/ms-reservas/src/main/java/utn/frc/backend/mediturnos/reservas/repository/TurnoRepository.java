@@ -95,4 +95,132 @@ public interface TurnoRepository extends JpaRepository<Turno, Long>, JpaSpecific
             @Param("horaInicio") LocalTime horaInicio,
             @Param("horaFin") LocalTime horaFin
     );
+
+    // Conteos históricos por recurso de catálogo (protección de eliminación física)
+    long countBySedeId(Long sedeId);
+
+    long countByConsultorioId(Long consultorioId);
+
+    long countByServicioId(Long servicioId);
+
+    long countByProfesionalId(Long profesionalId);
+
+    @Query("""
+        SELECT COUNT(DISTINCT t.id) FROM Turno t
+        JOIN t.equipamientos te
+        WHERE te.equipamientoId = :equipamientoId
+    """)
+    long countByEquipamientoId(@Param("equipamientoId") Long equipamientoId);
+
+    long countByServicioIdIn(List<Long> serviciosIds);
+
+    long countByProfesionalIdIn(List<Long> profesionalesIds);
+
+    @Query("""
+        SELECT COUNT(DISTINCT t.id) FROM Turno t
+        WHERE t.servicioId IN :serviciosIds OR t.profesionalId IN :profesionalesIds
+    """)
+    long countByServicioIdInOrProfesionalIdIn(
+            @Param("serviciosIds") List<Long> serviciosIds,
+            @Param("profesionalesIds") List<Long> profesionalesIds
+    );
+
+    // Consultas de turnos futuros activos (RESERVADO / CONFIRMADO) para baja lógica orquestada
+    @Query("""
+        SELECT t FROM Turno t
+        WHERE t.sedeId = :sedeId
+          AND t.estado IN (utn.frc.backend.mediturnos.common.enums.EstadoTurno.RESERVADO, utn.frc.backend.mediturnos.common.enums.EstadoTurno.CONFIRMADO)
+          AND (t.fecha > :hoy OR (t.fecha = :hoy AND t.horaFin > :ahora))
+    """)
+    List<Turno> buscarTurnosFuturosActivosPorSede(
+            @Param("sedeId") Long sedeId,
+            @Param("hoy") LocalDate hoy,
+            @Param("ahora") LocalTime ahora
+    );
+
+    @Query("""
+        SELECT t FROM Turno t
+        WHERE t.consultorioId = :consultorioId
+          AND t.estado IN (utn.frc.backend.mediturnos.common.enums.EstadoTurno.RESERVADO, utn.frc.backend.mediturnos.common.enums.EstadoTurno.CONFIRMADO)
+          AND (t.fecha > :hoy OR (t.fecha = :hoy AND t.horaFin > :ahora))
+    """)
+    List<Turno> buscarTurnosFuturosActivosPorConsultorio(
+            @Param("consultorioId") Long consultorioId,
+            @Param("hoy") LocalDate hoy,
+            @Param("ahora") LocalTime ahora
+    );
+
+    @Query("""
+        SELECT DISTINCT t FROM Turno t
+        JOIN t.equipamientos te
+        WHERE te.equipamientoId = :equipamientoId
+          AND t.estado IN (utn.frc.backend.mediturnos.common.enums.EstadoTurno.RESERVADO, utn.frc.backend.mediturnos.common.enums.EstadoTurno.CONFIRMADO)
+          AND (t.fecha > :hoy OR (t.fecha = :hoy AND t.horaFin > :ahora))
+    """)
+    List<Turno> buscarTurnosFuturosActivosPorEquipamiento(
+            @Param("equipamientoId") Long equipamientoId,
+            @Param("hoy") LocalDate hoy,
+            @Param("ahora") LocalTime ahora
+    );
+
+    @Query("""
+        SELECT t FROM Turno t
+        WHERE t.servicioId = :servicioId
+          AND t.estado IN (utn.frc.backend.mediturnos.common.enums.EstadoTurno.RESERVADO, utn.frc.backend.mediturnos.common.enums.EstadoTurno.CONFIRMADO)
+          AND (t.fecha > :hoy OR (t.fecha = :hoy AND t.horaFin > :ahora))
+    """)
+    List<Turno> buscarTurnosFuturosActivosPorServicio(
+            @Param("servicioId") Long servicioId,
+            @Param("hoy") LocalDate hoy,
+            @Param("ahora") LocalTime ahora
+    );
+
+    @Query("""
+        SELECT t FROM Turno t
+        WHERE t.profesionalId = :profesionalId
+          AND t.estado IN (utn.frc.backend.mediturnos.common.enums.EstadoTurno.RESERVADO, utn.frc.backend.mediturnos.common.enums.EstadoTurno.CONFIRMADO)
+          AND (t.fecha > :hoy OR (t.fecha = :hoy AND t.horaFin > :ahora))
+    """)
+    List<Turno> buscarTurnosFuturosActivosPorProfesional(
+            @Param("profesionalId") Long profesionalId,
+            @Param("hoy") LocalDate hoy,
+            @Param("ahora") LocalTime ahora
+    );
+
+    @Query("""
+        SELECT t FROM Turno t
+        WHERE t.servicioId IN :serviciosIds
+          AND t.estado IN (utn.frc.backend.mediturnos.common.enums.EstadoTurno.RESERVADO, utn.frc.backend.mediturnos.common.enums.EstadoTurno.CONFIRMADO)
+          AND (t.fecha > :hoy OR (t.fecha = :hoy AND t.horaFin > :ahora))
+    """)
+    List<Turno> buscarTurnosFuturosActivosPorServicios(
+            @Param("serviciosIds") List<Long> serviciosIds,
+            @Param("hoy") LocalDate hoy,
+            @Param("ahora") LocalTime ahora
+    );
+
+    @Query("""
+        SELECT t FROM Turno t
+        WHERE t.profesionalId IN :profesionalesIds
+          AND t.estado IN (utn.frc.backend.mediturnos.common.enums.EstadoTurno.RESERVADO, utn.frc.backend.mediturnos.common.enums.EstadoTurno.CONFIRMADO)
+          AND (t.fecha > :hoy OR (t.fecha = :hoy AND t.horaFin > :ahora))
+    """)
+    List<Turno> buscarTurnosFuturosActivosPorProfesionales(
+            @Param("profesionalesIds") List<Long> profesionalesIds,
+            @Param("hoy") LocalDate hoy,
+            @Param("ahora") LocalTime ahora
+    );
+
+    @Query("""
+        SELECT DISTINCT t FROM Turno t
+        WHERE (t.servicioId IN :serviciosIds OR t.profesionalId IN :profesionalesIds)
+          AND t.estado IN (utn.frc.backend.mediturnos.common.enums.EstadoTurno.RESERVADO, utn.frc.backend.mediturnos.common.enums.EstadoTurno.CONFIRMADO)
+          AND (t.fecha > :hoy OR (t.fecha = :hoy AND t.horaFin > :ahora))
+    """)
+    List<Turno> buscarTurnosFuturosActivosPorServiciosOProfesionales(
+            @Param("serviciosIds") List<Long> serviciosIds,
+            @Param("profesionalesIds") List<Long> profesionalesIds,
+            @Param("hoy") LocalDate hoy,
+            @Param("ahora") LocalTime ahora
+    );
 }

@@ -3,6 +3,7 @@ package utn.frc.backend.mediturnos.reservas.client;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
@@ -18,11 +19,15 @@ import utn.frc.backend.mediturnos.common.exception.RecursoNoDisponibleException;
 import utn.frc.backend.mediturnos.common.exception.RecursoNoEncontradoException;
 import utn.frc.backend.mediturnos.common.exception.ReglaNegocioException;
 import utn.frc.backend.mediturnos.reservas.dto.ContactoProfesionalDTO;
+import utn.frc.backend.mediturnos.reservas.dto.RecursoIdDTO;
+import utn.frc.backend.mediturnos.reservas.dto.TipoRecursoCatalogo;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.List;
+import java.util.Map;
 
 /**
  * Cliente HTTP síncrono RestClient hacia ms-catalogo-recursos.
@@ -78,6 +83,76 @@ public class CatalogoClient {
                 .body(ContactoProfesionalDTO.class);
     }
 
+    /**
+     * Verifica existencia de un recurso del catálogo (lanza 404 si no existe).
+     */
+    public void verificarExistenciaRecurso(TipoRecursoCatalogo tipo, Long recursoId) {
+        catalogoRestClient.get()
+                .uri("/{segmento}/{id}", tipo.getSegmentoPath(), recursoId)
+                .retrieve()
+                .onStatus(HttpStatusCode::isError, (request, response) -> manejarErrorCatalogo(response))
+                .toBodilessEntity();
+    }
+
+    /**
+     * Actualiza el estado activo/operativo (baja lógica o reactivación) de un recurso en catálogo.
+     */
+    public void actualizarEstadoRecurso(TipoRecursoCatalogo tipo, Long recursoId, boolean activo) {
+        String subPath = tipo.isUsaEstadoOperativo() ? "estado-operativo" : "estado";
+        Map<String, Object> payload = tipo.isUsaEstadoOperativo()
+                ? Map.of("operativo", activo)
+                : Map.of("activo", activo);
+
+        catalogoRestClient.patch()
+                .uri("/{segmento}/{id}/{subPath}", tipo.getSegmentoPath(), recursoId, subPath)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(payload)
+                .retrieve()
+                .onStatus(HttpStatusCode::isError, (request, response) -> manejarErrorCatalogo(response))
+                .toBodilessEntity();
+    }
+
+    /**
+     * Ejecuta la eliminación física de un recurso en catálogo (fase 2 tras validación en reservas).
+     */
+    public void eliminarRecurso(TipoRecursoCatalogo tipo, Long recursoId) {
+        catalogoRestClient.delete()
+                .uri("/{segmento}/{id}", tipo.getSegmentoPath(), recursoId)
+                .retrieve()
+                .onStatus(HttpStatusCode::isError, (request, response) -> manejarErrorCatalogo(response))
+                .toBodilessEntity();
+    }
+
+    /**
+     * Obtiene todos los IDs de servicios médicos vinculados a una especialidad (activos e inactivos).
+     */
+    public List<Long> obtenerServiciosIdsPorEspecialidad(Long especialidadId) {
+        List<RecursoIdDTO> items = catalogoRestClient.get()
+                .uri(uriBuilder -> uriBuilder
+                        .path("/servicios")
+                        .queryParam("especialidadId", especialidadId)
+                        .build())
+                .retrieve()
+                .onStatus(HttpStatusCode::isError, (request, response) -> manejarErrorCatalogo(response))
+                .body(new ParameterizedTypeReference<>() {});
+        return items != null ? items.stream().map(RecursoIdDTO::getId).toList() : List.of();
+    }
+
+    /**
+     * Obtiene todos los IDs de profesionales vinculados a una especialidad (activos e inactivos).
+     */
+    public List<Long> obtenerProfesionalesIdsPorEspecialidad(Long especialidadId) {
+        List<RecursoIdDTO> items = catalogoRestClient.get()
+                .uri(uriBuilder -> uriBuilder
+                        .path("/profesionales")
+                        .queryParam("especialidadId", especialidadId)
+                        .build())
+                .retrieve()
+                .onStatus(HttpStatusCode::isError, (request, response) -> manejarErrorCatalogo(response))
+                .body(new ParameterizedTypeReference<>() {});
+        return items != null ? items.stream().map(RecursoIdDTO::getId).toList() : List.of();
+    }
+
     private void manejarErrorCatalogo(ClientHttpResponse response) throws IOException {
         String responseBody = new String(response.getBody().readAllBytes(), StandardCharsets.UTF_8);
         String mensajeError = "Error en comunicación con catálogo";
@@ -105,6 +180,9 @@ public class CatalogoClient {
         } else if (status == HttpStatus.BAD_REQUEST) {
             throw new ReglaNegocioException(mensajeError, HttpStatus.BAD_REQUEST, ruleCode != null ? ruleCode : "BAD_REQUEST");
         } else if (status == HttpStatus.CONFLICT) {
+            if (ruleCode != null && !ruleCode.isBlank()) {
+                throw new RecursoNoDisponibleException(mensajeError, HttpStatus.CONFLICT, ruleCode);
+            }
             throw new RecursoNoDisponibleException(mensajeError);
         } else if (status == HttpStatus.UNPROCESSABLE_ENTITY) {
             if ("RN-02".equalsIgnoreCase(ruleCode) || mensajeError.toLowerCase().contains("sede")) {

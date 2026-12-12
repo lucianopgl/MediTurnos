@@ -1,8 +1,8 @@
 {
   "info": {
     "_postman_id": "mediturnos-endpoints-referencia-2026",
-    "name": "📘 MediTurnos API — Referencia Completa de Endpoints (31/31)",
-    "description": "Colección de referencia ejecutables con un ejemplo funcional de cada uno de los 31 endpoints REST desarrollados en MediTurnos API (19 en ms-catalogo-recursos + 12 en ms-reservas), más autenticación Keycloak y Actuator Health del API Gateway.\n\nReutiliza el entorno MediTurnos_Local_Docker.postman_environment.json y está preparada tanto para probar endpoints individuales frente al tribunal como para ejecutarse completa en Collection Runner / Newman sin alterar los turnos semilla.",
+    "name": "📘 MediTurnos API — Referencia Completa MMP (65/65 Endpoints REST)",
+    "description": "Documentación viva y suite ejecutable de la API completa de MediTurnos MMP a través del API Gateway (http://localhost:8080).\n\nCobertura total de 65 endpoints REST sin verbos (API-01):\n- ms-catalogo-recursos (48 endpoints): ABMC completo (alta, consulta listado/detalle, edición PUT, baja lógica PATCH y eliminación física 2-fases DELETE) para Sedes, Consultorios, Equipamientos, Especialidades, Servicios, Profesionales, Horarios Semanales, Bloqueos Puntuales, perfil profesional (/mi-perfil) y Compatibilidad Tripartita (RN-01/RN-02).\n- ms-reservas (17 endpoints): Auto-registro público en Keycloak (/pacientes/registro), gestión y perfil de pacientes (/mi-perfil), ciclo transaccional completo de turnos y pagos (RN-03 a RN-08), auditoría de notificaciones y orquestador de impacto, baja lógica con reprogramación prioritaria y eliminación física segura de recursos (/api/reservas/recursos/**).\n\nIncluye además 5 peticiones de autenticación OIDC en Keycloak 24 y /actuator/health del Gateway (74 requests en total). Ejecutable de principio a fin en Collection Runner o Newman con MediTurnos_Local_Docker.postman_environment.json sin dañar los datos semilla.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
@@ -394,7 +394,7 @@
     },
     {
       "name": "02. Microservicio 1: ms-catalogo-recursos (/api/catalogo)",
-      "description": "Cobertura completa de los 19 endpoints REST expuestos por los 7 controladores de ms-catalogo-recursos.",
+      "description": "Cobertura completa de los 48 endpoints REST expuestos por los 7 controladores de ms-catalogo-recursos (/api/catalogo), incluyendo alta, consulta por ID y filtros, edición PUT, baja lógica de dos fases y eliminación física controlada.",
       "item": [
         {
           "name": "02.1. Sedes (SedeController - FUNC-01)",
@@ -505,8 +505,182 @@
                   ]
                 }
               }
+            },
+            {
+              "name": "03. GET /api/catalogo/sedes/{id} — Consultar Sede por ID",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{paciente_perez_token}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{gateway_url}}/api/catalogo/sedes/{{sede_creada_id}}",
+                  "host": [
+                    "{{gateway_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "catalogo",
+                    "sedes",
+                    "{{sede_creada_id}}"
+                  ]
+                },
+                "description": "Consulta individual de sede física por su ID."
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "exec": [
+                      "if (!pm.environment.get('sede_creada_id')) { pm.environment.set('sede_creada_id', '1'); }"
+                    ],
+                    "type": "text/javascript"
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "pm.test('Status code es 200 OK', function () { pm.response.to.have.status(200); });",
+                      "pm.test('Retorna el detalle de la sede consultada', function () { var d = pm.response.json(); pm.expect(String(d.id)).to.eql(String(pm.environment.get('sede_creada_id'))); });"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "04. PUT /api/catalogo/sedes/{id} — Editar Sede Física",
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{admin_token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{gateway_url}}/api/catalogo/sedes/{{sede_creada_id}}",
+                  "host": [
+                    "{{gateway_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "catalogo",
+                    "sedes",
+                    "{{sede_creada_id}}"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"nombre\": \"Sede Nueva Córdoba Editada {{sufijo_ref}}\",\n    \"direccion\": \"Bv. Chacabuco 890, Córdoba\",\n    \"telefono\": \"+54 351 460-9099\"\n}"
+                },
+                "description": "Actualiza nombre, dirección y teléfono de una sede existente (ROL_ADMIN)."
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "pm.test('Status code es 200 OK', function () { pm.response.to.have.status(200); });",
+                      "pm.test('Datos de sede actualizados', function () { pm.expect(pm.response.json().direccion).to.include('890'); });"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "05. PATCH /api/catalogo/sedes/{id}/estado — Baja Lógica de Sede (Fase 1)",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{admin_token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{gateway_url}}/api/catalogo/sedes/{{sede_creada_id}}/estado",
+                  "host": [
+                    "{{gateway_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "catalogo",
+                    "sedes",
+                    "{{sede_creada_id}}",
+                    "estado"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"activo\": false\n}"
+                },
+                "description": "Realiza baja lógica (o reactivación con activo=true) habilitando la eliminación física en Fase 2."
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "pm.test('Status code es 200 OK', function () { pm.response.to.have.status(200); });",
+                      "pm.test('Sede marcada como inactiva (baja lógica)', function () { pm.expect(pm.response.json().activa).to.be.false; });"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "06. DELETE /api/catalogo/sedes/{id} — Eliminación Física de Sede (Fase 2)",
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{admin_token}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{gateway_url}}/api/catalogo/sedes/{{sede_creada_id}}",
+                  "host": [
+                    "{{gateway_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "catalogo",
+                    "sedes",
+                    "{{sede_creada_id}}"
+                  ]
+                },
+                "description": "Eliminación física definitiva tras baja lógica previa (requiere ausencia de profesionales o servicios activos vinculados)."
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "pm.test('Status code es 204 No Content', function () { pm.response.to.have.status(204); });"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
             }
-          ]
+          ],
+          "description": "ABMC completo de Sedes Físicas (6/6 endpoints)."
         },
         {
           "name": "02.2. Consultorios (ConsultorioController - FUNC-02)",
@@ -683,8 +857,169 @@
                   ]
                 }
               }
+            },
+            {
+              "name": "04. GET /api/catalogo/consultorios/{id} — Consultar Consultorio por ID",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{profesional_token}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{gateway_url}}/api/catalogo/consultorios/{{consultorio_creado_id}}",
+                  "host": [
+                    "{{gateway_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "catalogo",
+                    "consultorios",
+                    "{{consultorio_creado_id}}"
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "pm.test('Status code es 200 OK', function () { pm.response.to.have.status(200); });",
+                      "pm.test('Retorna consultorio consultado', function () { pm.expect(String(pm.response.json().id)).to.eql(String(pm.environment.get('consultorio_creado_id'))); });"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "05. PUT /api/catalogo/consultorios/{id} — Editar Consultorio Físico",
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{admin_token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{gateway_url}}/api/catalogo/consultorios/{{consultorio_creado_id}}",
+                  "host": [
+                    "{{gateway_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "catalogo",
+                    "consultorios",
+                    "{{consultorio_creado_id}}"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"sedeId\": 1,\n    \"codigoNombre\": \"Box Demo Editado {{sufijo_ref}}\"\n}"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "pm.test('Status code es 200 OK', function () { pm.response.to.have.status(200); });",
+                      "pm.test('Código actualizado', function () { pm.expect(pm.response.json().codigoNombre).to.include('Editado'); });"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "06. PATCH /api/catalogo/consultorios/{id}/estado-operativo — Baja Lógica (Mantenimiento)",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{admin_token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{gateway_url}}/api/catalogo/consultorios/{{consultorio_creado_id}}/estado-operativo",
+                  "host": [
+                    "{{gateway_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "catalogo",
+                    "consultorios",
+                    "{{consultorio_creado_id}}",
+                    "estado-operativo"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"operativo\": false\n}"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "pm.test('Status code es 200 OK', function () { pm.response.to.have.status(200); });",
+                      "pm.test('Consultorio en mantenimiento', function () { pm.expect(pm.response.json().operativo).to.be.false; });"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "07. DELETE /api/catalogo/consultorios/{id} — Eliminación Física de Consultorio (Fase 2)",
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{admin_token}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{gateway_url}}/api/catalogo/consultorios/{{consultorio_creado_id}}",
+                  "host": [
+                    "{{gateway_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "catalogo",
+                    "consultorios",
+                    "{{consultorio_creado_id}}"
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "pm.test('Status code es 204 No Content', function () { pm.response.to.have.status(204); });"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
             }
-          ]
+          ],
+          "description": "ABMC completo de Consultorios Físicos compartidos N:1 (6/6 endpoints)."
         },
         {
           "name": "02.3. Equipamientos (EquipamientoController - FUNC-03)",
@@ -856,8 +1191,169 @@
                   ]
                 }
               }
+            },
+            {
+              "name": "04. GET /api/catalogo/equipamientos/{id} — Consultar Equipamiento por ID",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{profesional_token}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{gateway_url}}/api/catalogo/equipamientos/{{equipamiento_creado_id}}",
+                  "host": [
+                    "{{gateway_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "catalogo",
+                    "equipamientos",
+                    "{{equipamiento_creado_id}}"
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "pm.test('Status code es 200 OK', function () { pm.response.to.have.status(200); });",
+                      "pm.test('Retorna equipamiento consultado', function () { pm.expect(String(pm.response.json().id)).to.eql(String(pm.environment.get('equipamiento_creado_id'))); });"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "05. PUT /api/catalogo/equipamientos/{id} — Editar Equipamiento Médico",
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{admin_token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{gateway_url}}/api/catalogo/equipamientos/{{equipamiento_creado_id}}",
+                  "host": [
+                    "{{gateway_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "catalogo",
+                    "equipamientos",
+                    "{{equipamiento_creado_id}}"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"sedeId\": 1,\n    \"nombre\": \"Tensiómetro Digital Editado {{sufijo_ref}}\",\n    \"codigoInventario\": \"EQ-CEN-TEN-{{sufijo_ref}}-UPD\"\n}"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "pm.test('Status code es 200 OK', function () { pm.response.to.have.status(200); });",
+                      "pm.test('Equipamiento actualizado', function () { pm.expect(pm.response.json().nombre).to.include('Editado'); });"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "06. PATCH /api/catalogo/equipamientos/{id}/estado-operativo — Baja Lógica (Mantenimiento)",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{admin_token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{gateway_url}}/api/catalogo/equipamientos/{{equipamiento_creado_id}}/estado-operativo",
+                  "host": [
+                    "{{gateway_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "catalogo",
+                    "equipamientos",
+                    "{{equipamiento_creado_id}}",
+                    "estado-operativo"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"operativo\": false\n}"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "pm.test('Status code es 200 OK', function () { pm.response.to.have.status(200); });",
+                      "pm.test('Equipamiento en mantenimiento', function () { pm.expect(pm.response.json().operativo).to.be.false; });"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "07. DELETE /api/catalogo/equipamientos/{id} — Eliminación Física de Equipamiento (Fase 2)",
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{admin_token}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{gateway_url}}/api/catalogo/equipamientos/{{equipamiento_creado_id}}",
+                  "host": [
+                    "{{gateway_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "catalogo",
+                    "equipamientos",
+                    "{{equipamiento_creado_id}}"
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "pm.test('Status code es 204 No Content', function () { pm.response.to.have.status(204); });"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
             }
-          ]
+          ],
+          "description": "ABMC completo de Equipamientos Médicos de Diagnóstico N:N (6/6 endpoints)."
         },
         {
           "name": "02.4. Especialidades (EspecialidadController - FUNC-04)",
@@ -967,8 +1463,178 @@
                   ]
                 }
               }
+            },
+            {
+              "name": "03. GET /api/catalogo/especialidades/{id} — Consultar Especialidad por ID",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{paciente_perez_token}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{gateway_url}}/api/catalogo/especialidades/{{especialidad_creada_id}}",
+                  "host": [
+                    "{{gateway_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "catalogo",
+                    "especialidades",
+                    "{{especialidad_creada_id}}"
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "exec": [
+                      "if (!pm.environment.get('especialidad_creada_id')) { pm.environment.set('especialidad_creada_id', '1'); }"
+                    ],
+                    "type": "text/javascript"
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "pm.test('Status code es 200 OK', function () { pm.response.to.have.status(200); });",
+                      "pm.test('Retorna especialidad consultada', function () { pm.expect(String(pm.response.json().id)).to.eql(String(pm.environment.get('especialidad_creada_id'))); });"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "04. PUT /api/catalogo/especialidades/{id} — Editar Especialidad Médica",
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{admin_token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{gateway_url}}/api/catalogo/especialidades/{{especialidad_creada_id}}",
+                  "host": [
+                    "{{gateway_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "catalogo",
+                    "especialidades",
+                    "{{especialidad_creada_id}}"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"nombre\": \"Neurología Clínica Editada {{sufijo_ref}}\",\n    \"descripcion\": \"Evaluación neurológica integral y neurofisiología\"\n}"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "pm.test('Status code es 200 OK', function () { pm.response.to.have.status(200); });",
+                      "pm.test('Especialidad actualizada', function () { pm.expect(pm.response.json().nombre).to.include('Editada'); });"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "05. PATCH /api/catalogo/especialidades/{id}/estado — Baja Lógica de Especialidad (Fase 1)",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{admin_token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{gateway_url}}/api/catalogo/especialidades/{{especialidad_creada_id}}/estado",
+                  "host": [
+                    "{{gateway_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "catalogo",
+                    "especialidades",
+                    "{{especialidad_creada_id}}",
+                    "estado"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"activo\": false\n}"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "pm.test('Status code es 200 OK', function () { pm.response.to.have.status(200); });",
+                      "pm.test('Especialidad inactiva', function () { pm.expect(pm.response.json().activa).to.be.false; });"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "06. DELETE /api/catalogo/especialidades/{id} — Eliminación Física de Especialidad (Fase 2)",
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{admin_token}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{gateway_url}}/api/catalogo/especialidades/{{especialidad_creada_id}}",
+                  "host": [
+                    "{{gateway_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "catalogo",
+                    "especialidades",
+                    "{{especialidad_creada_id}}"
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "pm.test('Status code es 204 No Content', function () { pm.response.to.have.status(204); });"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
             }
-          ]
+          ],
+          "description": "ABMC completo de Especialidades Médicas (6/6 endpoints)."
         },
         {
           "name": "02.5. Servicios Médicos (ServicioController - FUNC-04)",
@@ -1083,8 +1749,178 @@
                   ]
                 }
               }
+            },
+            {
+              "name": "03. GET /api/catalogo/servicios/{id} — Consultar Servicio Médico por ID",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{paciente_perez_token}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{gateway_url}}/api/catalogo/servicios/{{servicio_creado_id}}",
+                  "host": [
+                    "{{gateway_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "catalogo",
+                    "servicios",
+                    "{{servicio_creado_id}}"
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "exec": [
+                      "if (!pm.environment.get('servicio_creado_id')) { pm.environment.set('servicio_creado_id', '1'); }"
+                    ],
+                    "type": "text/javascript"
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "pm.test('Status code es 200 OK', function () { pm.response.to.have.status(200); });",
+                      "pm.test('Retorna servicio consultado', function () { pm.expect(String(pm.response.json().id)).to.eql(String(pm.environment.get('servicio_creado_id'))); });"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "04. PUT /api/catalogo/servicios/{id} — Editar Servicio Médico",
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{admin_token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{gateway_url}}/api/catalogo/servicios/{{servicio_creado_id}}",
+                  "host": [
+                    "{{gateway_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "catalogo",
+                    "servicios",
+                    "{{servicio_creado_id}}"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"especialidadId\": 1,\n    \"nombre\": \"Ergometría Computarizada Editada {{sufijo_ref}}\",\n    \"descripcion\": \"Prueba de esfuerzo graduada con informe completo\",\n    \"duracionMinutos\": 45,\n    \"costo\": 29500.0,\n    \"equipamientosIds\": [\n        2\n    ]\n}"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "pm.test('Status code es 200 OK', function () { pm.response.to.have.status(200); });",
+                      "pm.test('Duración y costo actualizados', function () { var d = pm.response.json(); pm.expect(d.duracionMinutos).to.eql(45); pm.expect(d.costo).to.eql(29500.0); });"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "05. PATCH /api/catalogo/servicios/{id}/estado — Baja Lógica de Servicio (Fase 1)",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{admin_token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{gateway_url}}/api/catalogo/servicios/{{servicio_creado_id}}/estado",
+                  "host": [
+                    "{{gateway_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "catalogo",
+                    "servicios",
+                    "{{servicio_creado_id}}",
+                    "estado"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"activo\": false\n}"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "pm.test('Status code es 200 OK', function () { pm.response.to.have.status(200); });",
+                      "pm.test('Servicio inactivo', function () { pm.expect(pm.response.json().activo).to.be.false; });"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "06. DELETE /api/catalogo/servicios/{id} — Eliminación Física de Servicio (Fase 2)",
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{admin_token}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{gateway_url}}/api/catalogo/servicios/{{servicio_creado_id}}",
+                  "host": [
+                    "{{gateway_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "catalogo",
+                    "servicios",
+                    "{{servicio_creado_id}}"
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "pm.test('Status code es 204 No Content', function () { pm.response.to.have.status(204); });"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
             }
-          ]
+          ],
+          "description": "ABMC completo de Servicios Médicos parametrizados (6/6 endpoints)."
         },
         {
           "name": "02.6. Profesionales, Horarios y Bloqueos (ProfesionalController - FUNC-05 y FUNC-10)",
@@ -1204,7 +2040,176 @@
               }
             },
             {
-              "name": "03. PUT /api/catalogo/profesionales/{id}/servicios — Actualizar Nómina de Servicios Habilitados",
+              "name": "03. GET /api/catalogo/profesionales/mi-perfil — Consultar Perfil Propio del Profesional",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{profesional_token}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{gateway_url}}/api/catalogo/profesionales/mi-perfil",
+                  "host": [
+                    "{{gateway_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "catalogo",
+                    "profesionales",
+                    "mi-perfil"
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "pm.test('Status code es 200 OK', function () { pm.response.to.have.status(200); });",
+                      "pm.test('Retorna perfil de Dr. González (id=1)', function () { pm.expect(pm.response.json().id).to.eql(1); });"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "04. PATCH /api/catalogo/profesionales/mi-perfil — Actualizar WhatsApp del Profesional Autenticado",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{profesional_token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{gateway_url}}/api/catalogo/profesionales/mi-perfil",
+                  "host": [
+                    "{{gateway_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "catalogo",
+                    "profesionales",
+                    "mi-perfil"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"telefonoWhatsapp\": \"+5493515550301\"\n}"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "pm.test('Status code es 200 OK', function () { pm.response.to.have.status(200); });",
+                      "pm.test('Teléfono WhatsApp actualizado', function () { pm.expect(pm.response.json().telefonoWhatsapp).to.eql('+5493515550301'); });"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "05. GET /api/catalogo/profesionales/{id} — Consultar Profesional por ID",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{paciente_perez_token}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{gateway_url}}/api/catalogo/profesionales/{{profesional_creado_id}}",
+                  "host": [
+                    "{{gateway_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "catalogo",
+                    "profesionales",
+                    "{{profesional_creado_id}}"
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "exec": [
+                      "if (!pm.environment.get('profesional_creado_id')) { pm.environment.set('profesional_creado_id', '1'); }"
+                    ],
+                    "type": "text/javascript"
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "pm.test('Status code es 200 OK', function () { pm.response.to.have.status(200); });",
+                      "pm.test('Retorna profesional consultado', function () { pm.expect(String(pm.response.json().id)).to.eql(String(pm.environment.get('profesional_creado_id'))); });"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "06. PUT /api/catalogo/profesionales/{id} — Editar Profesional (Datos, Consultorio y Servicios)",
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{admin_token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{gateway_url}}/api/catalogo/profesionales/{{profesional_creado_id}}",
+                  "host": [
+                    "{{gateway_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "catalogo",
+                    "profesionales",
+                    "{{profesional_creado_id}}"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"especialidadId\": 1,\n    \"consultorioFijoId\": 1,\n    \"matricula\": \"MP-EDIT-{{profesional_creado_id}}\",\n    \"nombre\": \"Roberto René\",\n    \"apellido\": \"Favaloro\",\n    \"email\": \"dr.favaloro.edit.{{profesional_creado_id}}@mediturnos.com.ar\",\n    \"telefonoWhatsapp\": \"+5493515550988\",\n    \"serviciosIds\": [\n        1,\n        2\n    ]\n}"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "pm.test('Status code es 200 OK', function () { pm.response.to.have.status(200); });",
+                      "pm.test('Datos del profesional actualizados', function () { pm.expect(pm.response.json().nombre).to.eql('Roberto René'); });"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "07. PUT /api/catalogo/profesionales/{id}/servicios — Actualizar Nómina de Servicios Habilitados",
               "event": [
                 {
                   "listen": "prerequest",
@@ -1265,7 +2270,7 @@
               }
             },
             {
-              "name": "04. POST /api/catalogo/profesionales/{id}/horarios — Configurar Bloque en Plantilla Horaria Semanal",
+              "name": "08. POST /api/catalogo/profesionales/{id}/horarios — Configurar Bloque en Plantilla Horaria Semanal",
               "event": [
                 {
                   "listen": "prerequest",
@@ -1285,10 +2290,11 @@
                       "pm.test(\"Status code es 201 Created\", function () {",
                       "    pm.response.to.have.status(201);",
                       "});",
-                      "pm.test(\"Bloque horario de SABADO creado\", function () {",
+                      "pm.test(\"Bloque horario de SABADO creado y ID guardado\", function () {",
                       "    var jsonData = pm.response.json();",
                       "    pm.expect(jsonData.diaSemana).to.eql(\"SABADO\");",
                       "    pm.expect(jsonData.activo).to.be.true;",
+                      "    pm.environment.set(\"horario_creado_id\", jsonData.id);",
                       "});"
                     ],
                     "type": "text/javascript"
@@ -1327,7 +2333,7 @@
               }
             },
             {
-              "name": "05. GET /api/catalogo/profesionales/{id}/horarios — Consultar Plantilla Horaria y Bloqueos del Profesional",
+              "name": "09. GET /api/catalogo/profesionales/{id}/horarios — Consultar Plantilla Horaria y Bloqueos del Profesional",
               "event": [
                 {
                   "listen": "test",
@@ -1371,7 +2377,137 @@
               }
             },
             {
-              "name": "06. POST /api/catalogo/profesionales/{id}/bloqueos — Registrar Bloqueo Puntual en Catálogo",
+              "name": "10. PUT /api/catalogo/profesionales/{id}/horarios/{horarioId} — Editar Bloque de Plantilla Horaria",
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{admin_token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{gateway_url}}/api/catalogo/profesionales/{{profesional_creado_id}}/horarios/{{horario_creado_id}}",
+                  "host": [
+                    "{{gateway_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "catalogo",
+                    "profesionales",
+                    "{{profesional_creado_id}}",
+                    "horarios",
+                    "{{horario_creado_id}}"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"diaSemana\": \"SABADO\",\n    \"horaInicio\": \"09:00:00\",\n    \"horaFin\": \"13:00:00\",\n    \"activo\": true\n}"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "pm.test('Status code es 200 OK', function () { pm.response.to.have.status(200); });",
+                      "pm.test('Horario actualizado de 09:00 a 13:00', function () { pm.expect(pm.response.json().horaInicio).to.eql('09:00:00'); });"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "11. PATCH /api/catalogo/profesionales/{id}/horarios/{horarioId}/estado — Baja Lógica de Bloque Horario",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{admin_token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{gateway_url}}/api/catalogo/profesionales/{{profesional_creado_id}}/horarios/{{horario_creado_id}}/estado",
+                  "host": [
+                    "{{gateway_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "catalogo",
+                    "profesionales",
+                    "{{profesional_creado_id}}",
+                    "horarios",
+                    "{{horario_creado_id}}",
+                    "estado"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"activo\": false\n}"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "pm.test('Status code es 200 OK', function () { pm.response.to.have.status(200); });",
+                      "pm.test('Bloque horario dado de baja lógica', function () { pm.expect(pm.response.json().activo).to.be.false; });"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "12. DELETE /api/catalogo/profesionales/{id}/horarios/{horarioId} — Eliminación Física de Horario (Fase 2)",
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{admin_token}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{gateway_url}}/api/catalogo/profesionales/{{profesional_creado_id}}/horarios/{{horario_creado_id}}",
+                  "host": [
+                    "{{gateway_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "catalogo",
+                    "profesionales",
+                    "{{profesional_creado_id}}",
+                    "horarios",
+                    "{{horario_creado_id}}"
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "pm.test('Status code es 204 No Content', function () { pm.response.to.have.status(204); });"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "13. POST /api/catalogo/profesionales/{id}/bloqueos — Registrar Bloqueo Puntual en Catálogo",
               "event": [
                 {
                   "listen": "test",
@@ -1380,10 +2516,11 @@
                       "pm.test(\"Status code es 201 Created\", function () {",
                       "    pm.response.to.have.status(201);",
                       "});",
-                      "pm.test(\"Bloqueo registrado para Dr. González\", function () {",
+                      "pm.test(\"Bloqueo registrado para Dr. González y ID guardado\", function () {",
                       "    var jsonData = pm.response.json();",
                       "    pm.expect(jsonData.profesionalId).to.eql(1);",
                       "    pm.expect(jsonData.fecha).to.eql(\"2026-12-24\");",
+                      "    pm.environment.set(\"bloqueo_creado_id\", jsonData.id);",
                       "});"
                     ],
                     "type": "text/javascript"
@@ -1420,8 +2557,172 @@
                   ]
                 }
               }
+            },
+            {
+              "name": "14. PUT /api/catalogo/profesionales/{id}/bloqueos/{bloqueoId} — Editar Bloqueo Puntual de Agenda",
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{profesional_token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{gateway_url}}/api/catalogo/profesionales/1/bloqueos/{{bloqueo_creado_id}}",
+                  "host": [
+                    "{{gateway_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "catalogo",
+                    "profesionales",
+                    "1",
+                    "bloqueos",
+                    "{{bloqueo_creado_id}}"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"fecha\": \"2026-12-24\",\n    \"horaInicio\": \"13:00:00\",\n    \"horaFin\": \"15:00:00\",\n    \"motivo\": \"Asueto Víspera de Navidad (horario actualizado)\"\n}"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "pm.test('Status code es 200 OK', function () { pm.response.to.have.status(200); });",
+                      "pm.test('Bloqueo puntual actualizado', function () { pm.expect(pm.response.json().horaInicio).to.eql('13:00:00'); });"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "15. DELETE /api/catalogo/profesionales/{id}/bloqueos/{bloqueoId} — Eliminar Bloqueo Puntual de Agenda",
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{profesional_token}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{gateway_url}}/api/catalogo/profesionales/1/bloqueos/{{bloqueo_creado_id}}",
+                  "host": [
+                    "{{gateway_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "catalogo",
+                    "profesionales",
+                    "1",
+                    "bloqueos",
+                    "{{bloqueo_creado_id}}"
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "pm.test('Status code es 204 No Content', function () { pm.response.to.have.status(204); });"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "16. PATCH /api/catalogo/profesionales/{id}/estado — Baja Lógica de Profesional (Sincroniza Keycloak)",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{admin_token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{gateway_url}}/api/catalogo/profesionales/{{profesional_creado_id}}/estado",
+                  "host": [
+                    "{{gateway_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "catalogo",
+                    "profesionales",
+                    "{{profesional_creado_id}}",
+                    "estado"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"activo\": false\n}"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "pm.test('Status code es 200 OK', function () { pm.response.to.have.status(200); });",
+                      "pm.test('Profesional inactivo (baja lógica)', function () { pm.expect(pm.response.json().activo).to.be.false; });"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "17. DELETE /api/catalogo/profesionales/{id} — Eliminación Física de Profesional (Fase 2)",
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{admin_token}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{gateway_url}}/api/catalogo/profesionales/{{profesional_creado_id}}",
+                  "host": [
+                    "{{gateway_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "catalogo",
+                    "profesionales",
+                    "{{profesional_creado_id}}"
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "pm.test('Status code es 204 No Content', function () { pm.response.to.have.status(204); });"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
             }
-          ]
+          ],
+          "description": "ABMC completo de Profesionales, Perfil Propio (/mi-perfil), Plantillas Horarias Semanales y Bloqueos Puntuales (17/17 endpoints)."
         },
         {
           "name": "02.7. Compatibilidad Tripartita (CompatibilidadController - FUNC-05)",
@@ -1492,13 +2793,63 @@
     },
     {
       "name": "03. Microservicio 2: ms-reservas (/api/reservas)",
-      "description": "Cobertura completa de los 12 endpoints REST expuestos por los 3 controladores de ms-reservas.",
+      "description": "Cobertura completa de los 17 endpoints REST expuestos por los 4 controladores de ms-reservas (/api/reservas): Pacientes (con auto-registro Keycloak y perfil), Turnos/Pagos, Auditoría de Notificaciones y Orquestador de Recursos.",
       "item": [
         {
           "name": "03.1. Pacientes (PacienteController - FUNC-06)",
           "item": [
             {
-              "name": "01. POST /api/reservas/pacientes — Registrar Perfil de Paciente Vinculado a keycloak_sub",
+              "name": "01. POST /api/reservas/pacientes/registro — Auto-Registro Público de Paciente (Keycloak + Reservas)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{gateway_url}}/api/reservas/pacientes/registro",
+                  "host": [
+                    "{{gateway_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "reservas",
+                    "pacientes",
+                    "registro"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"username\": \"pac.registro.{{sufijo_pac_reg}}\",\n    \"password\": \"MediTurnos2026!\",\n    \"dni\": \"48{{sufijo_pac_reg}}\",\n    \"nombre\": \"Valentina\",\n    \"apellido\": \"Sosa Demo\",\n    \"email\": \"val.sosa.{{sufijo_pac_reg}}@mediturnos.com.ar\",\n    \"telefonoWhatsapp\": \"+5493515550888\"\n}"
+                },
+                "description": "Endpoint público sin token Bearer: crea el usuario con ROL_PACIENTE en Keycloak y su ficha en schema_reservas.pacientes."
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "exec": [
+                      "pm.environment.set('sufijo_pac_reg', Date.now().toString().slice(-6));"
+                    ],
+                    "type": "text/javascript"
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "pm.test('Status code es 201 Created', function () { pm.response.to.have.status(201); });",
+                      "pm.test('Paciente auto-registrado con keycloakSub', function () { var d = pm.response.json(); pm.expect(d.id).to.be.a('number'); pm.expect(d.keycloakSub).to.be.a('string'); });"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "02. POST /api/reservas/pacientes — Registrar Perfil de Paciente Vinculado a keycloak_sub",
               "event": [
                 {
                   "listen": "prerequest",
@@ -1557,7 +2908,7 @@
               }
             },
             {
-              "name": "02. GET /api/reservas/pacientes/mi-perfil — Obtener Perfil del Paciente Autenticado (sub JWT)",
+              "name": "03. GET /api/reservas/pacientes/mi-perfil — Obtener Perfil del Paciente Autenticado (sub JWT)",
               "event": [
                 {
                   "listen": "test",
@@ -1599,7 +2950,51 @@
               }
             },
             {
-              "name": "03. GET /api/reservas/pacientes/{id} — Consultar Datos de Paciente por ID",
+              "name": "04. PATCH /api/reservas/pacientes/mi-perfil — Actualizar Teléfono WhatsApp del Paciente Autenticado",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{paciente_perez_token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{gateway_url}}/api/reservas/pacientes/mi-perfil",
+                  "host": [
+                    "{{gateway_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "reservas",
+                    "pacientes",
+                    "mi-perfil"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"telefonoWhatsapp\": \"+5493515550101\"\n}"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "pm.test('Status code es 200 OK', function () { pm.response.to.have.status(200); });",
+                      "pm.test('Teléfono WhatsApp actualizado', function () { pm.expect(pm.response.json().telefonoWhatsapp).to.eql('+5493515550101'); });"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "05. GET /api/reservas/pacientes/{id} — Consultar Datos de Paciente por ID",
               "event": [
                 {
                   "listen": "test",
@@ -1639,7 +3034,8 @@
                 }
               }
             }
-          ]
+          ],
+          "description": "Auto-registro público en Keycloak + gestión y perfil del paciente autenticado (5/5 endpoints)."
         },
         {
           "name": "03.2. Turnos y Pagos (TurnoController - FUNC-07 a FUNC-12)",
@@ -2231,6 +3627,198 @@
                   ]
                 }
               }
+            }
+          ]
+        },
+        {
+          "name": "03.4. Orquestación de Recursos y Protección de Turnos (RecursoCatalogoController - MMP)",
+          "description": "Cobertura de los 3 endpoints del orquestador cross-schema en ms-reservas (ADR 001 / ADR 002): consulta de impacto en turnos, baja lógica con reprogramación prioritaria (PENDIENTE_REPROGRAMACION + RN-08) y eliminación física segura.",
+          "item": [
+            {
+              "name": "01. GET /api/reservas/recursos/{tipo}/{id}/impacto-turnos — Consultar Impacto de Turnos (Sede 1)",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{admin_token}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{gateway_url}}/api/reservas/recursos/SEDE/1/impacto-turnos",
+                  "host": [
+                    "{{gateway_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "reservas",
+                    "recursos",
+                    "SEDE",
+                    "1",
+                    "impacto-turnos"
+                  ]
+                },
+                "description": "Consulta cuántos turnos históricos y futuros activos en schema_reservas referencian al recurso indicado."
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "pm.test('Status code es 200 OK', function () { pm.response.to.have.status(200); });",
+                      "pm.test('Reporta turnos históricos de Sede 1 y bloquea eliminación física', function () { var d = pm.response.json(); pm.expect(d.totalTurnosHistoricos).to.be.at.least(1); pm.expect(d.eliminacionFisicaPermitida).to.be.false; });"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "02. DELETE /api/reservas/recursos/{tipo}/{id} — Bloqueo 409 INTEGRIDAD_RESERVAS con Turnos Históricos",
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{admin_token}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{gateway_url}}/api/reservas/recursos/SEDE/1",
+                  "host": [
+                    "{{gateway_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "reservas",
+                    "recursos",
+                    "SEDE",
+                    "1"
+                  ]
+                },
+                "description": "Valida que ms-reservas bloquee la eliminación física de un recurso referenciado por turnos históricos."
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "pm.test('Status code es 409 Conflict', function () { pm.response.to.have.status(409); });",
+                      "pm.test('RuleCode INTEGRIDAD_RESERVAS retornado', function () { pm.expect(pm.response.json().ruleCode).to.eql('INTEGRIDAD_RESERVAS'); });"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "03. PATCH /api/reservas/recursos/{tipo}/{id}/estado — Baja Lógica Orquestada (Equipo Temporal)",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{admin_token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{gateway_url}}/api/reservas/recursos/EQUIPAMIENTO/{{equipamiento_orq_id}}/estado",
+                  "host": [
+                    "{{gateway_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "reservas",
+                    "recursos",
+                    "EQUIPAMIENTO",
+                    "{{equipamiento_orq_id}}",
+                    "estado"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n    \"activo\": false,\n    \"reprogramarTurnosFuturos\": true,\n    \"motivo\": \"Mantenimiento preventivo documentado en Postman\"\n}"
+                },
+                "description": "Aplica baja lógica/mantenimiento en catálogo vía RestClient y transiciona turnos futuros activos afectados a PENDIENTE_REPROGRAMACION con alertas RN-08."
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "exec": [
+                      "var suf = Date.now().toString().slice(-6);",
+                      "pm.sendRequest({",
+                      "    url: pm.environment.get('gateway_url') + '/api/catalogo/equipamientos',",
+                      "    method: 'POST',",
+                      "    header: {",
+                      "        'Authorization': 'Bearer ' + pm.environment.get('admin_token'),",
+                      "        'Content-Type': 'application/json'",
+                      "    },",
+                      "    body: {",
+                      "        mode: 'raw',",
+                      "        raw: JSON.stringify({ sedeId: 1, nombre: 'Monitor Orq ' + suf, codigoInventario: 'EQ-ORQ-' + suf, operativo: true })",
+                      "    }",
+                      "}, function (err, res) {",
+                      "    if (!err && res && res.code === 201) {",
+                      "        pm.environment.set('equipamiento_orq_id', res.json().id);",
+                      "    }",
+                      "});"
+                    ],
+                    "type": "text/javascript"
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "pm.test('Status code es 200 OK', function () { pm.response.to.have.status(200); });",
+                      "pm.test('Baja lógica y orquestación de reprogramación ejecutadas', function () { var d = pm.response.json(); pm.expect(d.activo).to.be.false; pm.expect(d.reprogramacionAplicada).to.be.true; pm.expect(d.cantidadTurnosAfectados).to.eql(0); });"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
+            },
+            {
+              "name": "04. DELETE /api/reservas/recursos/{tipo}/{id} — Eliminación Física Segura Sin Turnos (204 No Content)",
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{admin_token}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{gateway_url}}/api/reservas/recursos/EQUIPAMIENTO/{{equipamiento_orq_id}}",
+                  "host": [
+                    "{{gateway_url}}"
+                  ],
+                  "path": [
+                    "api",
+                    "reservas",
+                    "recursos",
+                    "EQUIPAMIENTO",
+                    "{{equipamiento_orq_id}}"
+                  ]
+                },
+                "description": "Al verificar 0 turnos históricos en schema_reservas, delega DELETE a ms-catalogo-recursos y limpia el recurso temporal."
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "pm.test('Status code es 204 No Content', function () { pm.response.to.have.status(204); });"
+                    ],
+                    "type": "text/javascript"
+                  }
+                }
+              ]
             }
           ]
         }

@@ -356,8 +356,10 @@ flowchart TB
 
 | Microservicio | Recurso | Método HTTP | Endpoint | Operación de negocio | Seguridad |
 | :--- | :--- | :--- | :--- | :--- | :--- |
+| `ms-reservas` | Pacientes (Registro) | `POST` | `/pacientes/registro` | Auto-registro público de paciente creando usuario en Keycloak (`ROL_PACIENTE`) y perfil en `schema_reservas` | Público |
 | `ms-reservas` | Pacientes | `POST` | `/pacientes` | Dar de alta el perfil del paciente vinculándolo al identificador `sub` del token JWT | `ROL_PACIENTE`, `ROL_ADMIN` |
 | `ms-reservas` | Pacientes | `GET` | `/pacientes/mi-perfil` | Consultar los datos filiatorios y cantidad de penalizaciones del paciente autenticado | `ROL_PACIENTE` |
+| `ms-reservas` | Pacientes | `PATCH` | `/pacientes/mi-perfil` | Actualizar el teléfono WhatsApp del perfil del paciente autenticado | `ROL_PACIENTE` |
 | `ms-reservas` | Pacientes | `GET` | `/pacientes/{id}` | Consultar el perfil e historial de penalizaciones de un paciente por su identificador | `ROL_ADMIN`, `ROL_PROFESIONAL` |
 | `ms-reservas` | Turnos | `POST` | `/turnos` | Solicitar y reservar atómicamente un turno médico validando compatibilidad en catálogo y no colisión tripartita | `ROL_PACIENTE` |
 | `ms-reservas` | Turnos | `GET` | `/turnos/{id}` | Consultar el detalle completo y estado actual de un turno específico | `ROL_PACIENTE` (propio), `ROL_PROFESIONAL`, `ROL_ADMIN` |
@@ -368,6 +370,9 @@ flowchart TB
 | `ms-reservas` | Turnos | `PUT` | `/turnos/{id}/reprogramacion` | Reprogramar prioritariamente un turno en `PENDIENTE_REPROGRAMACION` hacia una nueva fecha/hora sin doble cobro | `ROL_PACIENTE` |
 | `ms-reservas` | Turnos | `PATCH` | `/turnos/{id}/cierre-atencion` | Registrar el resultado final de la consulta médica (`ATENDIDO` o `AUSENTE`) | `ROL_PROFESIONAL`, `ROL_ADMIN` |
 | `ms-reservas` | Notificaciones | `GET` | `/notificaciones` | Auditar el registro de notificaciones externas enviadas y su estado de entrega (`ENVIADO` / `ERROR`) | `ROL_ADMIN` |
+| `ms-reservas` | Recursos (Orquestador) | `GET` | `/recursos/{tipo}/{id}/impacto-turnos` | Consultar el total de turnos históricos y futuros activos vinculados a un recurso de catálogo (`SEDE`, `CONSULTORIO`, `EQUIPAMIENTO`, `ESPECIALIDAD`, `SERVICIO`, `PROFESIONAL`) | `ROL_ADMIN` |
+| `ms-reservas` | Recursos (Orquestador) | `PATCH` | `/recursos/{tipo}/{id}/estado` | Ejecutar baja lógica/mantenimiento o reactivación en catálogo pasando opcionalmente los turnos futuros afectados a `PENDIENTE_REPROGRAMACION` con alerta resiliente (`RN-08`) | `ROL_ADMIN` |
+| `ms-reservas` | Recursos (Orquestador) | `DELETE` | `/recursos/{tipo}/{id}` | Ejecutar eliminación física segura bloqueando con `409 Conflict` (`INTEGRIDAD_RESERVAS`) si existen turnos históricos asociados en `schema_reservas` | `ROL_ADMIN` |
 
 ---
 

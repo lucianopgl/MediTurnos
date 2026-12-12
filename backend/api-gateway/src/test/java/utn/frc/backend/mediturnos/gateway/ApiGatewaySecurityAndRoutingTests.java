@@ -367,4 +367,56 @@ class ApiGatewaySecurityAndRoutingTests {
                 .exchange()
                 .expectStatus().isOk();
     }
+
+    @Test
+    @DisplayName("MMP Orquestador Reservas: solo ROL_ADMIN accede a /api/reservas/recursos/**")
+    void givenRoles_whenAccessingOrquestadorRecursos_thenEnforcesAdminRole() {
+        webTestClient
+                .mutateWith(mockJwt().authorities(new SimpleGrantedAuthority("ROL_PACIENTE")))
+                .get()
+                .uri("/api/reservas/recursos/SEDE/1/impacto-turnos")
+                .exchange()
+                .expectStatus().isForbidden()
+                .expectBody()
+                .jsonPath("$.ruleCode").isEqualTo("FORBIDDEN");
+
+        webTestClient
+                .mutateWith(mockJwt().authorities(new SimpleGrantedAuthority("ROL_PROFESIONAL")))
+                .patch()
+                .uri("/api/reservas/recursos/SEDE/1/estado")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{\"activo\":false}")
+                .exchange()
+                .expectStatus().isForbidden();
+
+        webTestClient
+                .mutateWith(mockJwt().authorities(new SimpleGrantedAuthority("ROL_PACIENTE")))
+                .delete()
+                .uri("/api/reservas/recursos/SEDE/1")
+                .exchange()
+                .expectStatus().isForbidden();
+
+        webTestClient
+                .mutateWith(mockJwt().authorities(new SimpleGrantedAuthority("ROL_ADMIN")))
+                .get()
+                .uri("/api/reservas/recursos/SEDE/1/impacto-turnos")
+                .exchange()
+                .expectStatus().isOk();
+
+        webTestClient
+                .mutateWith(mockJwt().authorities(new SimpleGrantedAuthority("ROL_ADMIN")))
+                .patch()
+                .uri("/api/reservas/recursos/SEDE/1/estado")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{\"activo\":false,\"reprogramarTurnosFuturos\":true}")
+                .exchange()
+                .expectStatus().isOk();
+
+        webTestClient
+                .mutateWith(mockJwt().authorities(new SimpleGrantedAuthority("ROL_ADMIN")))
+                .delete()
+                .uri("/api/reservas/recursos/SEDE/1")
+                .exchange()
+                .expectStatus().isOk();
+    }
 }

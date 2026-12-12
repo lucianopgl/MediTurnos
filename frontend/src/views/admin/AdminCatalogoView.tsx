@@ -2,6 +2,7 @@ import { Pencil, Plus, Power, Search, Settings2, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { catalogoApi } from '@/api/catalogoApi';
 import { formatApiError } from '@/api/httpClient';
+import { reservasApi } from '@/api/reservasApi';
 import {
   AlertBanner,
   Badge,
@@ -19,9 +20,11 @@ import type {
   ConsultorioResponseDTO,
   EquipamientoResponseDTO,
   EspecialidadResponseDTO,
+  ImpactoRecursoTurnosDTO,
   ProfesionalResponseDTO,
   SedeResponseDTO,
   ServicioResponseDTO,
+  TipoRecursoCatalogo,
 } from '@/types/api';
 
 type CatalogoTab =
@@ -34,8 +37,17 @@ type CatalogoTab =
 
 type EstadoCatalogoFilter = 'todos' | 'activo' | 'inactivo';
 
+interface DeactivateTarget {
+  tipo: CatalogoTab;
+  tipoRecurso: TipoRecursoCatalogo;
+  id: number;
+  label: string;
+  esMantenimiento: boolean;
+}
+
 interface DeleteTarget {
   tipo: CatalogoTab;
+  tipoRecurso: TipoRecursoCatalogo;
   id: number;
   label: string;
   detalleCascada: string;
@@ -64,9 +76,20 @@ export function AdminCatalogoView() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
 
-  // Modal confirmación baja física (Fase 2)
+  // Modal confirmación baja lógica orquestada (Fase 1)
+  const [deactivateTarget, setDeactivateTarget] = useState<DeactivateTarget | null>(null);
+  const [deactivateReprogramar, setDeactivateReprogramar] = useState(true);
+  const [deactivateMotivo, setDeactivateMotivo] = useState('');
+  const [deactivating, setDeactivating] = useState(false);
+
+  // Modal confirmación baja física segura (Fase 2)
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  // Impacto en turnos (ms-reservas)
+  const [impacto, setImpacto] = useState<ImpactoRecursoTurnosDTO | null>(null);
+  const [loadingImpacto, setLoadingImpacto] = useState(false);
+  const [impactoError, setImpactoError] = useState<string | null>(null);
 
   // Sede form
   const [sedeNombre, setSedeNombre] = useState('');
@@ -150,6 +173,43 @@ export function AdminCatalogoView() {
   useEffect(() => {
     void cargarTodo();
   }, [cargarTodo]);
+
+  useEffect(() => {
+    const activeTarget = deactivateTarget ?? deleteTarget;
+    if (!activeTarget) {
+      setImpacto(null);
+      setImpactoError(null);
+      setLoadingImpacto(false);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingImpacto(true);
+    setImpacto(null);
+    setImpactoError(null);
+
+    reservasApi
+      .consultarImpactoRecurso(activeTarget.tipoRecurso, activeTarget.id)
+      .then((res) => {
+        if (!cancelled) {
+          setImpacto(res);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setImpactoError(formatApiError(err).message);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoadingImpacto(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [deactivateTarget, deleteTarget]);
 
   const servMap = useMemo(() => new Map(servicios.map((s) => [s.id, s])), [servicios]);
 
@@ -398,57 +458,156 @@ export function AdminCatalogoView() {
     }
   };
 
-  const toggleEstadoSede = (s: SedeResponseDTO) =>
-    runToggle(`sede-${s.id}`, async () => {
-      const updated = await catalogoApi.actualizarEstadoSede(s.id, { activo: !s.activa });
-      setSedes((prev) => prev.map((x) => (x.id === s.id ? updated : x)));
-      return `Sede ${updated.nombre} marcada como ${updated.activa ? 'Activa' : 'Inactiva (baja lógica)'}.`;
-    });
+  const openDeactivateModal = (target: DeactivateTarget) => {
+    setErrorBanner(null);
+    setSuccessMsg(null);
+    setDeactivateReprogramar(true);
+    setDeactivateMotivo('');
+    setDeactivateTarget(target);
+  };
 
-  const toggleOperativoConsultorio = (c: ConsultorioResponseDTO) =>
-    runToggle(`cons-${c.id}`, async () => {
-      const updated = await catalogoApi.actualizarEstadoConsultorio(c.id, {
-        operativo: !c.operativo,
-      });
-      setConsultorios((prev) => prev.map((x) => (x.id === c.id ? updated : x)));
-      return `Consultorio ${updated.codigoNombre} marcado como ${updated.operativo ? 'Operativo' : 'En mantenimiento'}.`;
-    });
+  const handleConfirmDeactivate = async () => {
+    if (!deactivateTarget) return;
+    setDeactivating(true);
+    setErrorBanner(null);
+    setSuccessMsg(null);
+    try {
+      const target = deactivateTarget;
+      const res = await reservasApi.actualizarEstadoRecursoOrquestado(
+        target.tipoRecurso,
+        target.id,
+        {
+          activo: false,
+          reprogramarTurnosFuturos: deactivateReprogramar,
+          motivo: deactivateMotivo.trim() || undefined,
+        },
+      );
+      setDeactivateTarget(null);
+      await cargarTodo();
+      if (res.reprogramacionAplicada && res.cantidadTurnosAfectados > 0) {
+        setSuccessMsg(
+          `${target.label} dado de baja lógica. ${res.cantidadTurnosAfectados} turno(s) futuro(s) pasaron a PENDIENTE_REPROGRAMACION y se notificó a los pacientes.`,
+        );
+      } else {
+        setSuccessMsg(
+          `${target.label} marcado como ${target.esMantenimiento ? 'en mantenimiento' : 'inactivo (baja lógica)'}.`,
+        );
+      }
+    } catch (err) {
+      setDeactivateTarget(null);
+      setErrorBanner(formatApiError(err));
+    } finally {
+      setDeactivating(false);
+    }
+  };
 
-  const toggleOperativoEquipamiento = (eq: EquipamientoResponseDTO) =>
-    runToggle(`eq-${eq.id}`, async () => {
-      const updated = await catalogoApi.actualizarEstadoEquipamiento(eq.id, {
-        operativo: !eq.operativo,
+  const toggleEstadoSede = (s: SedeResponseDTO) => {
+    if (s.activa) {
+      openDeactivateModal({
+        tipo: 'sedes',
+        tipoRecurso: 'SEDE',
+        id: s.id,
+        label: `Sede "${s.nombre}"`,
+        esMantenimiento: false,
       });
-      setEquipamientos((prev) => prev.map((x) => (x.id === eq.id ? updated : x)));
-      return `Equipamiento ${updated.nombre} marcado como ${updated.operativo ? 'Operativo' : 'En mantenimiento'}.`;
+      return;
+    }
+    void runToggle(`sede-${s.id}`, async () => {
+      await reservasApi.actualizarEstadoRecursoOrquestado('SEDE', s.id, { activo: true });
+      setSedes((prev) => prev.map((x) => (x.id === s.id ? { ...x, activa: true } : x)));
+      return `Sede ${s.nombre} marcada como Activa.`;
     });
+  };
 
-  const toggleEstadoEspecialidad = (esp: EspecialidadResponseDTO) =>
-    runToggle(`esp-${esp.id}`, async () => {
-      const updated = await catalogoApi.actualizarEstadoEspecialidad(esp.id, {
-        activo: !esp.activa,
+  const toggleOperativoConsultorio = (c: ConsultorioResponseDTO) => {
+    if (c.operativo) {
+      openDeactivateModal({
+        tipo: 'consultorios',
+        tipoRecurso: 'CONSULTORIO',
+        id: c.id,
+        label: `Consultorio "${c.codigoNombre}"`,
+        esMantenimiento: true,
       });
-      setEspecialidades((prev) => prev.map((x) => (x.id === esp.id ? updated : x)));
-      return `Especialidad ${updated.nombre} marcada como ${updated.activa ? 'Activa' : 'Inactiva (baja lógica)'}.`;
+      return;
+    }
+    void runToggle(`cons-${c.id}`, async () => {
+      await reservasApi.actualizarEstadoRecursoOrquestado('CONSULTORIO', c.id, { activo: true });
+      setConsultorios((prev) => prev.map((x) => (x.id === c.id ? { ...x, operativo: true } : x)));
+      return `Consultorio ${c.codigoNombre} marcado como Operativo.`;
     });
+  };
 
-  const toggleEstadoServicio = (srv: ServicioResponseDTO) =>
-    runToggle(`srv-${srv.id}`, async () => {
-      const updated = await catalogoApi.actualizarEstadoServicio(srv.id, {
-        activo: !srv.activo,
+  const toggleOperativoEquipamiento = (eq: EquipamientoResponseDTO) => {
+    if (eq.operativo) {
+      openDeactivateModal({
+        tipo: 'equipamientos',
+        tipoRecurso: 'EQUIPAMIENTO',
+        id: eq.id,
+        label: `Equipamiento "${eq.nombre}"`,
+        esMantenimiento: true,
       });
-      setServicios((prev) => prev.map((x) => (x.id === srv.id ? updated : x)));
-      return `Servicio ${updated.nombre} marcado como ${updated.activo ? 'Activo' : 'Inactivo (baja lógica)'}.`;
+      return;
+    }
+    void runToggle(`eq-${eq.id}`, async () => {
+      await reservasApi.actualizarEstadoRecursoOrquestado('EQUIPAMIENTO', eq.id, { activo: true });
+      setEquipamientos((prev) => prev.map((x) => (x.id === eq.id ? { ...x, operativo: true } : x)));
+      return `Equipamiento ${eq.nombre} marcado como Operativo.`;
     });
+  };
 
-  const toggleEstadoProfesional = (p: ProfesionalResponseDTO) =>
-    runToggle(`prof-${p.id}`, async () => {
-      const updated = await catalogoApi.actualizarEstadoProfesional(p.id, {
-        activo: !p.activo,
+  const toggleEstadoEspecialidad = (esp: EspecialidadResponseDTO) => {
+    if (esp.activa) {
+      openDeactivateModal({
+        tipo: 'especialidades',
+        tipoRecurso: 'ESPECIALIDAD',
+        id: esp.id,
+        label: `Especialidad "${esp.nombre}"`,
+        esMantenimiento: false,
       });
-      setProfesionales((prev) => prev.map((x) => (x.id === p.id ? updated : x)));
-      return `Profesional ${updated.nombre} ${updated.apellido} ${updated.activo ? 'reactivado' : 'dado de baja lógica'} (estado de acceso sincronizado).`;
+      return;
+    }
+    void runToggle(`esp-${esp.id}`, async () => {
+      await reservasApi.actualizarEstadoRecursoOrquestado('ESPECIALIDAD', esp.id, { activo: true });
+      setEspecialidades((prev) => prev.map((x) => (x.id === esp.id ? { ...x, activa: true } : x)));
+      return `Especialidad ${esp.nombre} marcada como Activa.`;
     });
+  };
+
+  const toggleEstadoServicio = (srv: ServicioResponseDTO) => {
+    if (srv.activo) {
+      openDeactivateModal({
+        tipo: 'servicios',
+        tipoRecurso: 'SERVICIO',
+        id: srv.id,
+        label: `Servicio "${srv.nombre}"`,
+        esMantenimiento: false,
+      });
+      return;
+    }
+    void runToggle(`srv-${srv.id}`, async () => {
+      await reservasApi.actualizarEstadoRecursoOrquestado('SERVICIO', srv.id, { activo: true });
+      setServicios((prev) => prev.map((x) => (x.id === srv.id ? { ...x, activo: true } : x)));
+      return `Servicio ${srv.nombre} marcado como Activo.`;
+    });
+  };
+
+  const toggleEstadoProfesional = (p: ProfesionalResponseDTO) => {
+    if (p.activo) {
+      openDeactivateModal({
+        tipo: 'profesionales',
+        tipoRecurso: 'PROFESIONAL',
+        id: p.id,
+        label: `Profesional "${p.nombre} ${p.apellido}"`,
+        esMantenimiento: false,
+      });
+      return;
+    }
+    void runToggle(`prof-${p.id}`, async () => {
+      await reservasApi.actualizarEstadoRecursoOrquestado('PROFESIONAL', p.id, { activo: true });
+      setProfesionales((prev) => prev.map((x) => (x.id === p.id ? { ...x, activo: true } : x)));
+      return `Profesional ${p.nombre} ${p.apellido} reactivado (estado de acceso sincronizado).`;
+    });
+  };
 
   const handleFormSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -577,19 +736,7 @@ export function AdminCatalogoView() {
     setErrorBanner(null);
     setSuccessMsg(null);
     try {
-      if (deleteTarget.tipo === 'sedes') {
-        await catalogoApi.eliminarSede(deleteTarget.id);
-      } else if (deleteTarget.tipo === 'consultorios') {
-        await catalogoApi.eliminarConsultorio(deleteTarget.id);
-      } else if (deleteTarget.tipo === 'equipamientos') {
-        await catalogoApi.eliminarEquipamiento(deleteTarget.id);
-      } else if (deleteTarget.tipo === 'especialidades') {
-        await catalogoApi.eliminarEspecialidad(deleteTarget.id);
-      } else if (deleteTarget.tipo === 'servicios') {
-        await catalogoApi.eliminarServicio(deleteTarget.id);
-      } else if (deleteTarget.tipo === 'profesionales') {
-        await catalogoApi.eliminarProfesional(deleteTarget.id);
-      }
+      await reservasApi.eliminarRecursoSeguro(deleteTarget.tipoRecurso, deleteTarget.id);
       const deletedLabel = deleteTarget.label;
       setDeleteTarget(null);
       await cargarTodo();
@@ -672,6 +819,7 @@ export function AdminCatalogoView() {
               setErrorBanner(null);
               setDeleteTarget({
                 tipo: 'sedes',
+                tipoRecurso: 'SEDE',
                 id: s.id,
                 label: `Sede "${s.nombre}"`,
                 detalleCascada:
@@ -732,6 +880,7 @@ export function AdminCatalogoView() {
               setErrorBanner(null);
               setDeleteTarget({
                 tipo: 'consultorios',
+                tipoRecurso: 'CONSULTORIO',
                 id: c.id,
                 label: `Consultorio "${c.codigoNombre}"`,
                 detalleCascada:
@@ -792,6 +941,7 @@ export function AdminCatalogoView() {
               setErrorBanner(null);
               setDeleteTarget({
                 tipo: 'equipamientos',
+                tipoRecurso: 'EQUIPAMIENTO',
                 id: e.id,
                 label: `Equipamiento "${e.nombre}"`,
                 detalleCascada:
@@ -852,6 +1002,7 @@ export function AdminCatalogoView() {
               setErrorBanner(null);
               setDeleteTarget({
                 tipo: 'especialidades',
+                tipoRecurso: 'ESPECIALIDAD',
                 id: e.id,
                 label: `Especialidad "${e.nombre}"`,
                 detalleCascada:
@@ -929,6 +1080,7 @@ export function AdminCatalogoView() {
               setErrorBanner(null);
               setDeleteTarget({
                 tipo: 'servicios',
+                tipoRecurso: 'SERVICIO',
                 id: s.id,
                 label: `Servicio "${s.nombre}"`,
                 detalleCascada:
@@ -1033,6 +1185,7 @@ export function AdminCatalogoView() {
               setErrorBanner(null);
               setDeleteTarget({
                 tipo: 'profesionales',
+                tipoRecurso: 'PROFESIONAL',
                 id: p.id,
                 label: `Profesional "${p.nombre} ${p.apellido}"`,
                 detalleCascada:
@@ -1561,12 +1714,89 @@ export function AdminCatalogoView() {
         </div>
       </Modal>
 
-      {/* Modal confirmación de baja física (Fase 2) */}
+      {/* Modal confirmación baja lógica orquestada (Fase 1) */}
+      <Modal
+        open={Boolean(deactivateTarget)}
+        onClose={() => setDeactivateTarget(null)}
+        title={deactivateTarget?.esMantenimiento ? 'Pasar recurso a mantenimiento' : 'Confirmar baja lógica'}
+        description="Verificamos los turnos futuros vinculados antes de aplicar la indisponibilidad en el catálogo."
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setDeactivateTarget(null)}>
+              Cancelar
+            </Button>
+            <Button
+              variant="danger"
+              loading={deactivating}
+              disabled={loadingImpacto}
+              leftIcon={<Power className="h-4 w-4" />}
+              onClick={() => void handleConfirmDeactivate()}
+            >
+              Confirmar baja lógica
+            </Button>
+          </>
+        }
+      >
+        {deactivateTarget && (
+          <div className="space-y-4">
+            <div className="rounded-md bg-surface-soft px-4 py-3 text-body-sm">
+              <span className="text-muted">Recurso seleccionado: </span>
+              <strong className="text-ink">{deactivateTarget.label}</strong>
+            </div>
+
+            {loadingImpacto && (
+              <div className="rounded-lg border border-hairline bg-surface-soft px-4 py-3 text-body-sm text-muted">
+                Analizando impacto en la agenda de reservas...
+              </div>
+            )}
+
+            {impactoError && (
+              <AlertBanner variant="warning" title="No se pudo consultar el impacto previo">
+                {impactoError}
+              </AlertBanner>
+            )}
+
+            {!loadingImpacto && impacto && (
+              impacto.turnosFuturosActivos > 0 ? (
+                <AlertBanner variant="warning" title="Turnos futuros comprometidos">
+                  Existen <strong className="font-mono-tabular">{impacto.turnosFuturosActivos}</strong> turno(s) futuro(s) en estado RESERVADO o CONFIRMADO vinculados a este recurso.
+                </AlertBanner>
+              ) : (
+                <AlertBanner variant="info" title="Sin turnos futuros afectados">
+                  No hay turnos futuros activos vinculados. Podés deshabilitar el recurso sin afectar citas vigentes.
+                </AlertBanner>
+              )
+            )}
+
+            <label className="flex items-start gap-2.5 rounded-md border border-hairline p-3 text-body-sm text-body">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={deactivateReprogramar}
+                onChange={(e) => setDeactivateReprogramar(e.target.checked)}
+              />
+              <span>
+                Pasar los turnos futuros activos a <strong className="text-ink">PENDIENTE_REPROGRAMACION</strong> y notificar a los pacientes (reprogramación prioritaria sin doble cobro).
+              </span>
+            </label>
+
+            <Input
+              label="Motivo operativo (opcional)"
+              placeholder="Ej. Mantenimiento programado, remodelación de box o ausencia prolongada"
+              maxLength={250}
+              value={deactivateMotivo}
+              onChange={(e) => setDeactivateMotivo(e.target.value)}
+            />
+          </div>
+        )}
+      </Modal>
+
+      {/* Modal confirmación de baja física segura (Fase 2) */}
       <Modal
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
         title="Confirmar eliminación física"
-        description="Esta operación elimina permanentemente el registro de la base de datos."
+        description="Validamos la integridad referencial con ms-reservas antes de eliminar el registro de la base de datos."
         footer={
           <>
             <Button variant="secondary" onClick={() => setDeleteTarget(null)}>
@@ -1575,6 +1805,7 @@ export function AdminCatalogoView() {
             <Button
               variant="danger"
               loading={deleting}
+              disabled={loadingImpacto || Boolean(impacto && !impacto.eliminacionFisicaPermitida)}
               leftIcon={<Trash2 className="h-4 w-4" />}
               onClick={() => void handleConfirmDelete()}
             >
@@ -1585,9 +1816,34 @@ export function AdminCatalogoView() {
       >
         {deleteTarget && (
           <div className="space-y-4">
-            <AlertBanner variant="warning" title="Acción irreversible">
-              {deleteTarget.detalleCascada}
-            </AlertBanner>
+            {loadingImpacto && (
+              <div className="rounded-lg border border-hairline bg-surface-soft px-4 py-3 text-body-sm text-muted">
+                Verificando historial de turnos en reservas...
+              </div>
+            )}
+
+            {impactoError && (
+              <AlertBanner variant="warning" title="Verificación previa pendiente">
+                {impactoError}. El backend volverá a validar antes de eliminar.
+              </AlertBanner>
+            )}
+
+            {!loadingImpacto && impacto && !impacto.eliminacionFisicaPermitida ? (
+              <AlertBanner variant="error" title="Eliminación bloqueada por integridad en reservas">
+                Existen <strong className="font-mono-tabular">{impacto.totalTurnosHistoricos}</strong> turno(s) registrado(s) en reservas ({impacto.turnosFuturosActivos} futuro(s) activo(s)) que referencian a este recurso. Conservá la baja lógica para preservar el historial clínico y de pagos.
+              </AlertBanner>
+            ) : (
+              <AlertBanner variant="warning" title="Acción irreversible">
+                {deleteTarget.detalleCascada}
+              </AlertBanner>
+            )}
+
+            {!loadingImpacto && impacto && impacto.eliminacionFisicaPermitida && (
+              <AlertBanner variant="info" title="Sin historial de turnos">
+                0 turnos registrados en reservas referencian este recurso. Es seguro eliminarlo físicamente.
+              </AlertBanner>
+            )}
+
             <div className="rounded-md bg-surface-soft px-4 py-3 text-body-sm">
               <span className="text-muted">Registro seleccionado: </span>
               <strong className="text-ink">{deleteTarget.label}</strong>

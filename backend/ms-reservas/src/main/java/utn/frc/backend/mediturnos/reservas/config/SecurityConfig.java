@@ -69,6 +69,11 @@ public class SecurityConfig {
                         // Notificaciones (Auditoría)
                         .requestMatchers(HttpMethod.GET, "/api/reservas/notificaciones").hasAuthority("ROL_ADMIN")
 
+                        // Orquestación de baja lógica / eliminación segura de recursos de catálogo
+                        .requestMatchers(HttpMethod.GET, "/api/reservas/recursos/*/*/impacto-turnos").hasAuthority("ROL_ADMIN")
+                        .requestMatchers(HttpMethod.PATCH, "/api/reservas/recursos/*/*/estado").hasAuthority("ROL_ADMIN")
+                        .requestMatchers(HttpMethod.DELETE, "/api/reservas/recursos/*/*").hasAuthority("ROL_ADMIN")
+
                         // Cualquier otra petición debe estar autenticada
                         .anyRequest().authenticated()
                 )

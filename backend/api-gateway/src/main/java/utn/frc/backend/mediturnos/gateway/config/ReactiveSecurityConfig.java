@@ -117,6 +117,9 @@ public class ReactiveSecurityConfig {
                         .pathMatchers(HttpMethod.PUT, "/api/reservas/turnos/*/reprogramacion").hasAuthority("ROL_PACIENTE")
                         .pathMatchers(HttpMethod.PATCH, "/api/reservas/turnos/*/cierre-atencion").hasAnyAuthority("ROL_PROFESIONAL", "ROL_ADMIN")
                         .pathMatchers(HttpMethod.GET, "/api/reservas/notificaciones").hasAuthority("ROL_ADMIN")
+                        .pathMatchers(HttpMethod.GET, "/api/reservas/recursos/*/*/impacto-turnos").hasAuthority("ROL_ADMIN")
+                        .pathMatchers(HttpMethod.PATCH, "/api/reservas/recursos/*/*/estado").hasAuthority("ROL_ADMIN")
+                        .pathMatchers(HttpMethod.DELETE, "/api/reservas/recursos/*/*").hasAuthority("ROL_ADMIN")
 
                         // 4. Cualquier otra ruta no especificada requiere estar autenticada
                         .anyExchange().authenticated()

@@ -89,6 +89,37 @@ export interface EstadoActivoRequestDTO {
   activo: boolean;
 }
 
+export type TipoRecursoCatalogo =
+  | 'SEDE'
+  | 'CONSULTORIO'
+  | 'EQUIPAMIENTO'
+  | 'ESPECIALIDAD'
+  | 'SERVICIO'
+  | 'PROFESIONAL';
+
+export interface ImpactoRecursoTurnosDTO {
+  tipoRecurso: TipoRecursoCatalogo;
+  recursoId: number;
+  totalTurnosHistoricos: number;
+  turnosFuturosActivos: number;
+  eliminacionFisicaPermitida: boolean;
+}
+
+export interface EstadoRecursoCatalogoRequestDTO {
+  activo: boolean;
+  reprogramarTurnosFuturos?: boolean;
+  motivo?: string;
+}
+
+export interface EstadoRecursoCatalogoResponseDTO {
+  tipoRecurso: TipoRecursoCatalogo;
+  recursoId: number;
+  activo: boolean;
+  reprogramacionAplicada: boolean;
+  cantidadTurnosAfectados: number;
+  turnosAfectadosIds: number[];
+}
+
 export interface EspecialidadRequestDTO {
   nombre: string;
   descripcion?: string;

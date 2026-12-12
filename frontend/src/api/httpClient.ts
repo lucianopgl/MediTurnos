@@ -167,6 +167,8 @@ export function formatApiError(err: unknown): {
         title = 'Baja lógica previa requerida';
       } else if (err.ruleCode === 'INTEGRIDAD_CATALOGO') {
         title = 'Recurso en uso en el catálogo';
+      } else if (err.ruleCode === 'INTEGRIDAD_RESERVAS') {
+        title = 'Recurso vinculado a turnos históricos';
       } else {
         title = 'Horario o turno no disponible';
       }
