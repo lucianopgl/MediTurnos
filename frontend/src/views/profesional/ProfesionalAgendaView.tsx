@@ -1,9 +1,14 @@
-import { CalendarDays, Check, List, Search, X } from 'lucide-react';
+import { CalendarDays, Check, Edit3, List, Plus, Search, X, XCircle } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { catalogoApi } from '@/api/catalogoApi';
 import { formatApiError } from '@/api/httpClient';
 import { reservasApi } from '@/api/reservasApi';
-import { FinancialStatusBadge, WeeklyTurnosCalendar } from '@/components/booking';
+import {
+  CalendarGrid,
+  FinancialStatusBadge,
+  TimeSlotPicker,
+  WeeklyTurnosCalendar,
+} from '@/components/booking';
 import {
   AlertBanner,
   Avatar,
@@ -19,19 +24,24 @@ import {
   type DataTableColumn,
 } from '@/components/ui';
 import {
+  buildSlotsForDate,
   formatArs,
   formatProfesionalUbicacionesSummary,
   formatTimeShort,
   formatTurnoUbicacion,
+  getAvailableJsDays,
   toLocalIsoDate,
 } from '@/lib/scheduleUtils';
 import type {
+  AgendaProfesionalResponseDTO,
   ConsultorioResponseDTO,
   CuentaCorrienteClienteDTO,
   PackPacienteResponseDTO,
+  PacienteResponseDTO,
   ProfesionalResponseDTO,
   SedeResponseDTO,
   ServicioResponseDTO,
+  TarifaPacienteDTO,
   TurnoResponseDTO,
 } from '@/types/api';
 
@@ -68,6 +78,43 @@ export function ProfesionalAgendaView({
   const [cierreObsPago, setCierreObsPago] = useState<string>('');
   const [cierreDevolverSesion, setCierreDevolverSesion] = useState<boolean>(false);
   const [submittingCierre, setSubmittingCierre] = useState<boolean>(false);
+
+  // Agenda semanal/pacientes propios para agendar y modificar turnos
+  const todayIso = useMemo(() => toLocalIsoDate(new Date()), []);
+  const [agendaProf, setAgendaProf] = useState<AgendaProfesionalResponseDTO | null>(null);
+  const [misPacientes, setMisPacientes] = useState<PacienteResponseDTO[]>([]);
+
+  // Modal Nuevo Turno (Profesional agenda turno a paciente propio o por DNI exacto)
+  const [newOpen, setNewOpen] = useState(false);
+  const [newPacMode, setNewPacMode] = useState<'cliente' | 'dni'>('cliente');
+  const [newPacId, setNewPacId] = useState('');
+  const [newDniInput, setNewDniInput] = useState('');
+  const [newDniPaciente, setNewDniPaciente] = useState<PacienteResponseDTO | null>(null);
+  const [searchingNewDni, setSearchingNewDni] = useState(false);
+  const [newDniError, setNewDniError] = useState<string | null>(null);
+  const [newServicioId, setNewServicioId] = useState('');
+  const [newTarifa, setNewTarifa] = useState<TarifaPacienteDTO | null>(null);
+  const [newPackId, setNewPackId] = useState('');
+  const [newMonth, setNewMonth] = useState<Date>(() => new Date());
+  const [newDate, setNewDate] = useState<string | null>(null);
+  const [newHora, setNewHora] = useState<string | null>(null);
+  const [newDireccion, setNewDireccion] = useState('');
+  const [creatingTurno, setCreatingTurno] = useState(false);
+  const [newError, setNewError] = useState<string | null>(null);
+
+  // Modal Modificar Turno (Reprogramar fecha/hora/sede/modalidad sin penalizar)
+  const [modTurno, setModTurno] = useState<TurnoResponseDTO | null>(null);
+  const [modMonth, setModMonth] = useState<Date>(() => new Date());
+  const [modDate, setModDate] = useState<string | null>(null);
+  const [modHora, setModHora] = useState<string | null>(null);
+  const [modDireccion, setModDireccion] = useState('');
+  const [savingMod, setSavingMod] = useState(false);
+  const [modError, setModError] = useState<string | null>(null);
+
+  // Modal Cancelar Turno individual sin penalización
+  const [cancelTurno, setCancelTurno] = useState<TurnoResponseDTO | null>(null);
+  const [cancellingTurno, setCancellingTurno] = useState(false);
+
   const [errorBanner, setErrorBanner] = useState<ReturnType<typeof formatApiError> | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
@@ -75,17 +122,19 @@ export function ProfesionalAgendaView({
     setLoading(true);
     setErrorBanner(null);
     try {
-      const [turnosData, servsData, sedesData, consData, packsData, cuentasData] = await Promise.all([
-        reservasApi.listarTurnos({
-          profesionalId: profesional.id,
-          fecha: fechaFiltro || undefined,
-        }),
-        catalogoApi.listarServicios(),
-        catalogoApi.listarSedes(),
-        catalogoApi.listarConsultorios(),
-        reservasApi.listarPacksPaciente({ profesionalId: profesional.id }).catch(() => []),
-        reservasApi.listarCuentasCorrientes(profesional.id).catch(() => []),
-      ]);
+      const [turnosData, servsData, sedesData, consData, packsData, cuentasData, pacsData] =
+        await Promise.all([
+          reservasApi.listarTurnos({
+            profesionalId: profesional.id,
+            fecha: fechaFiltro || undefined,
+          }),
+          catalogoApi.listarServicios(),
+          catalogoApi.listarSedes(),
+          catalogoApi.listarConsultorios(),
+          reservasApi.listarPacksPaciente({ profesionalId: profesional.id }).catch(() => []),
+          reservasApi.listarCuentasCorrientes(profesional.id).catch(() => []),
+          reservasApi.listarPacientes().catch(() => []),
+        ]);
       setTurnos(
         [...turnosData].sort((a, b) =>
           `${a.fecha}T${a.horaInicio}`.localeCompare(`${b.fecha}T${b.horaInicio}`),
@@ -96,6 +145,7 @@ export function ProfesionalAgendaView({
       setConsultorios(consData);
       setPacks(packsData);
       setCuentas(cuentasData);
+      setMisPacientes(pacsData);
     } catch (err) {
       setErrorBanner(formatApiError(err));
     } finally {
@@ -245,9 +295,10 @@ export function ProfesionalAgendaView({
 
   const openCierreModal = useCallback(
     (turno: TurnoResponseDTO) => {
+      const packDeTurno = turno.packPacienteId ? packMap.get(turno.packPacienteId) : undefined;
       setCierreTurno(turno);
       setCierreAsistio('atendido');
-      setCierreMedioPago('EFECTIVO');
+      setCierreMedioPago(turno.medioPagoPreferido || packDeTurno?.medioPagoPreferido || 'EFECTIVO');
       setCierreCuotaNumero('');
       setCierreComprobante('');
       setCierreObsPago('');
@@ -310,10 +361,228 @@ export function ProfesionalAgendaView({
     }
   };
 
-  const renderAsistenciaActions = useCallback(
-    (t: TurnoResponseDTO) =>
-      t.estado === 'CONFIRMADO' || t.estado === 'RESERVADO' ? (
-        <div className="flex flex-wrap justify-end gap-2">
+  const serviciosHabilitados = useMemo(
+    () =>
+      servicios
+        .filter((s) => s.activo && profesional.serviciosHabilitadosIds.includes(s.id))
+        .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')),
+    [servicios, profesional.serviciosHabilitadosIds],
+  );
+
+  const ensureAgendaLoaded = useCallback(async () => {
+    if (agendaProf) return agendaProf;
+    const loaded = await catalogoApi.obtenerAgendaProfesional(profesional.id);
+    setAgendaProf(loaded);
+    return loaded;
+  }, [agendaProf, profesional.id]);
+
+  const resolvedNewPacienteId = useMemo(() => {
+    if (newPacMode === 'dni') return newDniPaciente?.id ?? null;
+    return newPacId ? Number(newPacId) : null;
+  }, [newPacMode, newDniPaciente, newPacId]);
+
+  useEffect(() => {
+    if (!newOpen || !resolvedNewPacienteId || !newServicioId) {
+      setNewTarifa(null);
+      setNewPackId('');
+      return;
+    }
+    let active = true;
+    reservasApi
+      .obtenerTarifaPaciente(resolvedNewPacienteId, profesional.id, Number(newServicioId))
+      .then((dto) => {
+        if (!active) return;
+        setNewTarifa(dto);
+        setNewPackId((prev) =>
+          prev && dto.packsActivosDisponibles.some((pk) => String(pk.id) === prev) ? prev : '',
+        );
+      })
+      .catch(() => {
+        if (active) {
+          setNewTarifa(null);
+          setNewPackId('');
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [newOpen, resolvedNewPacienteId, newServicioId, profesional.id]);
+
+  const openNuevoTurnoModal = useCallback(async () => {
+    setErrorBanner(null);
+    setSuccessMsg(null);
+    setNewError(null);
+    setNewPacMode(misPacientes.length > 0 ? 'cliente' : 'dni');
+    setNewPacId(misPacientes[0] ? String(misPacientes[0].id) : '');
+    setNewDniInput('');
+    setNewDniPaciente(null);
+    setNewDniError(null);
+    const firstServ = serviciosHabilitados[0] ?? null;
+    setNewServicioId(firstServ ? String(firstServ.id) : '');
+    setNewMonth(new Date());
+    setNewDate(null);
+    setNewHora(null);
+    setNewDireccion(misPacientes[0]?.direccion ?? '');
+    setNewOpen(true);
+    try {
+      await ensureAgendaLoaded();
+    } catch (err) {
+      setNewError(formatApiError(err).message);
+    }
+  }, [misPacientes, serviciosHabilitados, ensureAgendaLoaded]);
+
+  const handleBuscarDniNuevoTurno = async () => {
+    const dniNorm = newDniInput.trim();
+    if (!dniNorm) return;
+    setSearchingNewDni(true);
+    setNewDniError(null);
+    setNewDniPaciente(null);
+    try {
+      const pac = await reservasApi.buscarPacientePorDni(dniNorm);
+      setNewDniPaciente(pac);
+      setNewDireccion(pac.direccion ?? '');
+    } catch (err) {
+      setNewDniError(formatApiError(err).message);
+    } finally {
+      setSearchingNewDni(false);
+    }
+  };
+
+  const newAvailableWeekdays = useMemo(() => getAvailableJsDays(agendaProf, 'ALL'), [agendaProf]);
+
+  const newSlots = useMemo(() => {
+    if (!newDate || !newServicioId || !agendaProf) return [];
+    const serv = servMap.get(Number(newServicioId));
+    const dur = serv?.duracionMinutos ?? 30;
+    return buildSlotsForDate(agendaProf, newDate, dur, turnos, 'ALL');
+  }, [agendaProf, newDate, newServicioId, servMap, turnos]);
+
+  const selectedNewSlot = useMemo(
+    () => newSlots.find((s) => s.horaInicio === newHora) ?? null,
+    [newSlots, newHora],
+  );
+  const newEsDomicilio = selectedNewSlot?.modalidad === 'DOMICILIO';
+
+  const handleConfirmNuevoTurno = async () => {
+    if (!resolvedNewPacienteId || !newServicioId || !newDate || !newHora) return;
+    if (newEsDomicilio && !newDireccion.trim()) return;
+    setCreatingTurno(true);
+    setNewError(null);
+    setSuccessMsg(null);
+    try {
+      const creado = await reservasApi.solicitarTurno({
+        pacienteId: resolvedNewPacienteId,
+        profesionalId: profesional.id,
+        servicioId: Number(newServicioId),
+        packPacienteId: newPackId ? Number(newPackId) : undefined,
+        fecha: newDate,
+        horaInicio: newHora,
+        direccionDomicilio: newEsDomicilio ? newDireccion.trim() : undefined,
+      });
+      setNewOpen(false);
+      setSuccessMsg(
+        `Turno #${creado.id} agendado para ${creado.pacienteNombreCompleto} el ${creado.fecha} a las ${formatTimeShort(creado.horaInicio)} hs.`,
+      );
+      await cargarAgenda();
+    } catch (err) {
+      setNewError(formatApiError(err).message);
+    } finally {
+      setCreatingTurno(false);
+    }
+  };
+
+  const openModificarModal = useCallback(
+    async (t: TurnoResponseDTO) => {
+      setModTurno(t);
+      setModMonth(new Date());
+      setModDate(null);
+      setModHora(null);
+      setModDireccion(t.direccionDomicilio ?? '');
+      setModError(null);
+      setErrorBanner(null);
+      try {
+        await ensureAgendaLoaded();
+      } catch (err) {
+        setModError(formatApiError(err).message);
+      }
+    },
+    [ensureAgendaLoaded],
+  );
+
+  const modSlots = useMemo(() => {
+    if (!modTurno || !modDate || !agendaProf) return [];
+    const serv = servMap.get(modTurno.servicioId);
+    const dur = serv?.duracionMinutos ?? 30;
+    const otrosTurnos = turnos.filter((item) => item.id !== modTurno.id);
+    return buildSlotsForDate(agendaProf, modDate, dur, otrosTurnos, 'ALL');
+  }, [modTurno, modDate, agendaProf, servMap, turnos]);
+
+  const selectedModSlot = useMemo(
+    () => modSlots.find((s) => s.horaInicio === modHora) ?? null,
+    [modSlots, modHora],
+  );
+  const modEsDomicilio = selectedModSlot?.modalidad === 'DOMICILIO';
+
+  const handleConfirmModificar = async () => {
+    if (!modTurno || !modDate || !modHora) return;
+    if (modEsDomicilio && !modDireccion.trim()) return;
+    setSavingMod(true);
+    setModError(null);
+    setSuccessMsg(null);
+    try {
+      const updated = await reservasApi.reprogramarTurno(modTurno.id, {
+        nuevaFecha: modDate,
+        nuevaHoraInicio: modHora,
+        direccionDomicilio: modEsDomicilio ? modDireccion.trim() : undefined,
+      });
+      setModTurno(null);
+      setSuccessMsg(
+        `Turno #${updated.id} reprogramado para el ${updated.fecha} a las ${formatTimeShort(updated.horaInicio)} hs.`,
+      );
+      await cargarAgenda();
+    } catch (err) {
+      setModError(formatApiError(err).message);
+    } finally {
+      setSavingMod(false);
+    }
+  };
+
+  const handleConfirmCancelarTurno = async () => {
+    if (!cancelTurno) return;
+    setCancellingTurno(true);
+    setErrorBanner(null);
+    setSuccessMsg(null);
+    try {
+      const cancelled = await reservasApi.cancelarTurnoPaciente(cancelTurno.id);
+      setCancelTurno(null);
+      setSuccessMsg(
+        cancelled.sesionPackDevuelta
+          ? `Turno #${cancelled.id} cancelado sin penalización y sesión devuelta al pack.`
+          : `Turno #${cancelled.id} cancelado correctamente (sin penalización).`,
+      );
+      await cargarAgenda();
+    } catch (err) {
+      setCancelTurno(null);
+      setErrorBanner(formatApiError(err));
+    } finally {
+      setCancellingTurno(false);
+    }
+  };
+
+  const renderAsistenciaActions = useCallback((t: TurnoResponseDTO) => {
+    const puedeCerrar = t.estado === 'CONFIRMADO' || t.estado === 'RESERVADO';
+    const puedeModificarOCancelar =
+      t.estado === 'CONFIRMADO' ||
+      t.estado === 'RESERVADO' ||
+      t.estado === 'PENDIENTE_REPROGRAMACION';
+
+    if (!puedeCerrar && !puedeModificarOCancelar) {
+      return <span className="text-caption text-muted">—</span>;
+    }
+
+    return (
+      <div className="flex flex-wrap justify-end gap-1.5">
+        {puedeCerrar && (
           <Button
             variant="primary"
             size="sm"
@@ -322,12 +591,30 @@ export function ProfesionalAgendaView({
           >
             Cerrar / Cobrar
           </Button>
-        </div>
-      ) : (
-        <span className="text-caption text-muted">—</span>
-      ),
-    [openCierreModal],
-  );
+        )}
+        {puedeModificarOCancelar && (
+          <>
+            <Button
+              variant="secondary"
+              size="sm"
+              leftIcon={<Edit3 className="h-3.5 w-3.5" />}
+              onClick={() => void openModificarModal(t)}
+            >
+              Modificar
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              leftIcon={<XCircle className="h-3.5 w-3.5" />}
+              onClick={() => setCancelTurno(t)}
+            >
+              Cancelar
+            </Button>
+          </>
+        )}
+      </div>
+    );
+  }, [openCierreModal, openModificarModal]);
 
   const columns: Array<DataTableColumn<TurnoResponseDTO>> = useMemo(
     () => [
@@ -472,6 +759,14 @@ export function ProfesionalAgendaView({
                 },
               ]}
             />
+            <Button
+              variant="primary"
+              size="sm"
+              leftIcon={<Plus className="h-3.5 w-3.5" />}
+              onClick={() => void openNuevoTurnoModal()}
+            >
+              Nuevo turno
+            </Button>
             <Button variant="secondary" size="sm" onClick={() => void cargarAgenda()}>
               Actualizar
             </Button>
@@ -726,6 +1021,18 @@ export function ProfesionalAgendaView({
 
                     {saldoObjetivo > 0 && (
                       <>
+                        {(cierreTurno.medioPagoPreferido ?? pack?.medioPagoPreferido) && (
+                          <div className="text-caption text-muted">
+                            Preferencia elegida por el paciente:{' '}
+                            <span className="font-medium text-ink">
+                              {(cierreTurno.medioPagoPreferido ?? pack?.medioPagoPreferido) === 'EFECTIVO'
+                                ? 'Efectivo'
+                                : (cierreTurno.medioPagoPreferido ?? pack?.medioPagoPreferido) === 'MERCADOPAGO_QR'
+                                  ? 'Mercado Pago / QR'
+                                  : (cierreTurno.medioPagoPreferido ?? pack?.medioPagoPreferido)}
+                            </span>
+                          </div>
+                        )}
                         <Select
                           label="Medio de pago"
                           value={cierreMedioPago}
@@ -825,6 +1132,299 @@ export function ProfesionalAgendaView({
               </div>
             )}
           </form>
+        )}
+      </Modal>
+
+      {/* Modal Nuevo Turno (Profesional agenda turno para su paciente o buscando por DNI) */}
+      <Modal
+        open={newOpen}
+        onClose={() => setNewOpen(false)}
+        title="Agendar nuevo turno"
+        description="Seleccioná uno de tus pacientes o buscalo por DNI exacto, prestación y horario disponible."
+        size="lg"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setNewOpen(false)}>
+              Cancelar
+            </Button>
+            <Button
+              variant="primary"
+              loading={creatingTurno}
+              disabled={
+                !resolvedNewPacienteId ||
+                !newServicioId ||
+                !newDate ||
+                !newHora ||
+                (newEsDomicilio && !newDireccion.trim())
+              }
+              onClick={() => void handleConfirmNuevoTurno()}
+            >
+              Confirmar turno
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          {newError && (
+            <AlertBanner variant="error" title="No se pudo agendar">
+              {newError}
+            </AlertBanner>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <NavPillGroup<'cliente' | 'dni'>
+              ariaLabel="Selección de paciente"
+              value={newPacMode}
+              onChange={(mode) => {
+                setNewPacMode(mode);
+                setNewDniError(null);
+              }}
+              items={[
+                { id: 'cliente', label: `Mis pacientes (${misPacientes.length})` },
+                { id: 'dni', label: 'Buscar por DNI' },
+              ]}
+            />
+          </div>
+
+          {newPacMode === 'cliente' ? (
+            misPacientes.length > 0 ? (
+              <Select
+                label="Paciente"
+                value={newPacId}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setNewPacId(val);
+                  const found = misPacientes.find((p) => String(p.id) === val);
+                  setNewDireccion(found?.direccion ?? '');
+                }}
+                options={misPacientes.map((p) => ({
+                  value: String(p.id),
+                  label: `${p.nombre} ${p.apellido} · DNI ${p.dni}`,
+                }))}
+              />
+            ) : (
+              <AlertBanner variant="info" title="Sin pacientes previos">
+                Todavía no tenés pacientes con turnos previos. Usá la pestaña{' '}
+                <strong>Buscar por DNI</strong> para agendar al paciente.
+              </AlertBanner>
+            )
+          ) : (
+            <div className="space-y-2">
+              <div className="flex items-end gap-2">
+                <Input
+                  label="DNI exacto del paciente"
+                  mono
+                  containerClassName="flex-1"
+                  placeholder="Ej. 40111222"
+                  value={newDniInput}
+                  onChange={(e) => setNewDniInput(e.target.value)}
+                />
+                <Button
+                  type="button"
+                  variant="secondary"
+                  loading={searchingNewDni}
+                  onClick={() => void handleBuscarDniNuevoTurno()}
+                >
+                  Buscar
+                </Button>
+              </div>
+              {newDniError && (
+                <AlertBanner variant="warning" title="Sin resultados">
+                  {newDniError}
+                </AlertBanner>
+              )}
+              {newDniPaciente && (
+                <div className="rounded-md border border-brand-accent-border bg-brand-accent-soft px-3 py-2 text-body-sm">
+                  Paciente:{' '}
+                  <span className="font-semibold text-ink">
+                    {newDniPaciente.nombre} {newDniPaciente.apellido}
+                  </span>{' '}
+                  · DNI {newDniPaciente.dni}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Select
+              label="Prestación médica"
+              value={newServicioId}
+              onChange={(e) => {
+                setNewServicioId(e.target.value);
+                setNewHora(null);
+              }}
+              options={serviciosHabilitados.map((s) => ({
+                value: String(s.id),
+                label: `${s.nombre} (${s.duracionMinutos} min · ${formatArs(s.costo)})`,
+              }))}
+            />
+            {newTarifa && (
+              <Select
+                label="Modalidad / Pack"
+                value={newPackId}
+                onChange={(e) => setNewPackId(e.target.value)}
+                helperText={
+                  newTarifa.porcentajeDescuento > 0 && newTarifa.categoriaClienteNombre
+                    ? `Categoría ${newTarifa.categoriaClienteNombre} (-${newTarifa.porcentajeDescuento}%)`
+                    : 'Tarifa según categoría del paciente'
+                }
+                options={[
+                  { value: '', label: `Turno (${formatArs(newTarifa.precioFinal)})` },
+                  ...newTarifa.packsActivosDisponibles.map((pk) => ({
+                    value: String(pk.id),
+                    label: `Usar pack: ${pk.nombrePack} (${pk.sesionesRestantes} disp.)`,
+                  })),
+                ]}
+              />
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <CalendarGrid
+              month={newMonth}
+              onMonthChange={setNewMonth}
+              selectedDate={newDate}
+              onSelectDate={(iso) => {
+                setNewDate(iso);
+                setNewHora(null);
+              }}
+              todayIso={todayIso}
+              minDateIso={todayIso}
+              availableDaysOfWeek={newAvailableWeekdays}
+            />
+            <TimeSlotPicker
+              slots={newSlots}
+              selectedHora={newHora}
+              onSelectHora={setNewHora}
+              dateLabel={newDate ?? undefined}
+              emptyMessage={
+                newDate
+                  ? 'No hay horarios libres ese día para la duración de la prestación.'
+                  : 'Elegí un día disponible en el calendario.'
+              }
+            />
+          </div>
+
+          {newEsDomicilio && (
+            <Input
+              label="Dirección de visita"
+              required
+              placeholder="Ej. Av. Colón 1280, Córdoba"
+              value={newDireccion}
+              onChange={(e) => setNewDireccion(e.target.value)}
+            />
+          )}
+        </div>
+      </Modal>
+
+      {/* Modal Modificar / Reprogramar Turno */}
+      <Modal
+        open={Boolean(modTurno)}
+        onClose={() => setModTurno(null)}
+        title={`Modificar turno #${modTurno?.id ?? ''}`}
+        description={
+          modTurno
+            ? `${modTurno.pacienteNombreCompleto} · Actual: ${modTurno.fecha} ${formatTimeShort(modTurno.horaInicio)} hs`
+            : undefined
+        }
+        size="lg"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setModTurno(null)}>
+              Cancelar
+            </Button>
+            <Button
+              variant="primary"
+              loading={savingMod}
+              disabled={!modDate || !modHora || (modEsDomicilio && !modDireccion.trim())}
+              onClick={() => void handleConfirmModificar()}
+            >
+              Guardar cambio
+            </Button>
+          </>
+        }
+      >
+        {modTurno && (
+          <div className="space-y-4">
+            {modError && (
+              <AlertBanner variant="error" title="No se pudo modificar">
+                {modError}
+              </AlertBanner>
+            )}
+            <AlertBanner variant="info" title="Reprogramación sin doble cobro">
+              Se respeta tu agenda y disponibilidad de recursos. Si el turno ya estaba abonado o
+              pertenecía a un pack, conserva su estado sin cobro adicional.
+            </AlertBanner>
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              <CalendarGrid
+                month={modMonth}
+                onMonthChange={setModMonth}
+                selectedDate={modDate}
+                onSelectDate={(iso) => {
+                  setModDate(iso);
+                  setModHora(null);
+                }}
+                todayIso={todayIso}
+                minDateIso={todayIso}
+                availableDaysOfWeek={newAvailableWeekdays}
+              />
+              <TimeSlotPicker
+                slots={modSlots}
+                selectedHora={modHora}
+                onSelectHora={setModHora}
+                dateLabel={modDate ?? undefined}
+                emptyMessage={
+                  modDate
+                    ? 'No hay horarios libres ese día.'
+                    : 'Elegí el nuevo día en el calendario.'
+                }
+              />
+            </div>
+            {modEsDomicilio && (
+              <Input
+                label="Dirección de visita"
+                required
+                value={modDireccion}
+                onChange={(e) => setModDireccion(e.target.value)}
+              />
+            )}
+          </div>
+        )}
+      </Modal>
+
+      {/* Modal Cancelar Turno Individual (sin penalización al paciente) */}
+      <Modal
+        open={Boolean(cancelTurno)}
+        onClose={() => setCancelTurno(null)}
+        title={`Cancelar turno #${cancelTurno?.id ?? ''}`}
+        description={
+          cancelTurno
+            ? `${cancelTurno.pacienteNombreCompleto} · ${cancelTurno.fecha} ${formatTimeShort(cancelTurno.horaInicio)} hs`
+            : undefined
+        }
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setCancelTurno(null)}>
+              Conservar turno
+            </Button>
+            <Button
+              variant="danger"
+              loading={cancellingTurno}
+              onClick={() => void handleConfirmCancelarTurno()}
+            >
+              Confirmar cancelación
+            </Button>
+          </>
+        }
+      >
+        {cancelTurno && (
+          <AlertBanner variant="warning" title="Cancelación sin penalización">
+            El horario quedará liberado inmediatamente y <strong>no sumará penalizaciones</strong> al
+            paciente.
+            {cancelTurno.packPacienteId
+              ? ' Además, la sesión será devuelta automáticamente a su pack.'
+              : ''}
+          </AlertBanner>
         )}
       </Modal>
     </div>

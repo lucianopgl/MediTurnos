@@ -106,6 +106,7 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
       signal: options.signal,
     });
   } catch {
+    console.error('[MediTurnos API Error]', { status: 0, path, correlationId });
     throw new ApiError(
       'No pudimos conectarnos con el servidor. Intentá nuevamente en unos momentos.',
       0,
@@ -143,9 +144,18 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
           ? 'El servicio no se encuentra disponible temporalmente. Intentá nuevamente en unos instantes.'
           : 'No pudimos procesar tu solicitud. Verificá los datos e intentá nuevamente.');
 
+    const resolvedCorrelationId = dto?.correlationId ?? responseCorrelationId;
+    console.error('[MediTurnos API Error]', {
+      status: response.status,
+      path,
+      correlationId: resolvedCorrelationId,
+      ruleCode: dto?.ruleCode,
+      message,
+    });
+
     throw new ApiError(message, response.status, {
       ruleCode: dto?.ruleCode,
-      correlationId: dto?.correlationId ?? responseCorrelationId,
+      correlationId: resolvedCorrelationId,
       validationErrors: dto?.validationErrors,
       raw: dto ?? undefined,
     });

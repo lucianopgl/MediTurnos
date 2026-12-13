@@ -222,9 +222,11 @@ class TurnoServiceReglasNegocioTest {
     }
 
     @Test
-    @DisplayName("CV-04 / RN-04: Confirmación de pago aprobada pasa turno RESERVADO a CONFIRMADO (pagado = true)")
+    @DisplayName("CV-04 / RN-04: Confirmación de pago por profesional aprobada pasa turno RESERVADO a CONFIRMADO (pagado = true)")
     void testRegistrarPagoExitoso() {
-        mockSecurityContext("user-sub-001", "ROL_PACIENTE");
+        mockSecurityContext("prof-sub-001", "ROL_PROFESIONAL");
+        when(catalogoClient.obtenerMiPerfilProfesional())
+                .thenReturn(ContactoProfesionalDTO.builder().id(1L).build());
 
         Turno turno = Turno.builder()
                 .id(1L)
@@ -264,7 +266,9 @@ class TurnoServiceReglasNegocioTest {
     @Test
     @DisplayName("Pago parcial confirma el turno dejando saldoPendiente > 0 y pagado = false")
     void testRegistrarPagoParcialDejaSaldoPendiente() {
-        mockSecurityContext("user-sub-001", "ROL_PACIENTE");
+        mockSecurityContext("prof-sub-001", "ROL_PROFESIONAL");
+        when(catalogoClient.obtenerMiPerfilProfesional())
+                .thenReturn(ContactoProfesionalDTO.builder().id(1L).build());
 
         Turno turno = Turno.builder()
                 .id(1L)
@@ -303,7 +307,9 @@ class TurnoServiceReglasNegocioTest {
     @Test
     @DisplayName("Sobrepago en turno salda la deuda y acredita el excedente como saldo a favor con ese profesional")
     void testRegistrarSobrepagoAcreditaSaldoFavor() {
-        mockSecurityContext("user-sub-001", "ROL_PACIENTE");
+        mockSecurityContext("prof-sub-001", "ROL_PROFESIONAL");
+        when(catalogoClient.obtenerMiPerfilProfesional())
+                .thenReturn(ContactoProfesionalDTO.builder().id(1L).build());
 
         Turno turno = Turno.builder()
                 .id(1L)
@@ -598,7 +604,9 @@ class TurnoServiceReglasNegocioTest {
     @Test
     @DisplayName("HU-03 / RN-08: registrarPago confirma turno aunque falle consulta de contacto del profesional en catálogo")
     void testRegistrarPagoDegradaSiFallaContactoCatalogo() {
-        mockSecurityContext("user-sub-001", "ROL_PACIENTE");
+        mockSecurityContext("prof-sub-001", "ROL_PROFESIONAL");
+        when(catalogoClient.obtenerMiPerfilProfesional())
+                .thenReturn(ContactoProfesionalDTO.builder().id(1L).build());
 
         Turno turno = Turno.builder()
                 .id(1L)
@@ -762,7 +770,7 @@ class TurnoServiceReglasNegocioTest {
     }
 
     @Test
-    @DisplayName("Descuento de categoría Habitual (15%) se aplica al reservar turno suelto y guarda snapshot contable")
+    @DisplayName("Descuento de categoría Habitual (15%) se aplica internamente al reservar, oculta la categoría al paciente y guarda preferencia")
     void testSolicitarTurnoAplicaDescuentoCategoriaCliente() {
         mockSecurityContext("user-sub-001", "ROL_PACIENTE");
         when(pacienteService.obtenerEntidadAutenticada()).thenReturn(pacienteTest);
@@ -782,9 +790,11 @@ class TurnoServiceReglasNegocioTest {
                         2L, "Habitual", new BigDecimal("15.00"),
                         new BigDecimal("14000.00"), new BigDecimal("2100.00"), new BigDecimal("11900.00")
                 ));
+        java.util.concurrent.atomic.AtomicReference<Turno> persisted = new java.util.concurrent.atomic.AtomicReference<>();
         when(turnoRepository.save(any(Turno.class))).thenAnswer(inv -> {
             Turno t = inv.getArgument(0);
             t.setId(88L);
+            persisted.set(t);
             return t;
         });
 
@@ -793,14 +803,29 @@ class TurnoServiceReglasNegocioTest {
                 .servicioId(5L)
                 .fecha(LocalDate.of(2026, 11, 20))
                 .horaInicio(LocalTime.of(10, 0))
+                .medioPagoPreferido("efectivo")
                 .build());
 
-        assertEquals(new BigDecimal("14000.00"), res.getPrecioLista());
-        assertEquals(new BigDecimal("15.00"), res.getPorcentajeDescuento());
-        assertEquals("Habitual", res.getCategoriaClienteNombre());
+        // Snapshot interno conserva descuento real; DTO hacia paciente lo oculta
+        assertEquals(new BigDecimal("14000.00"), persisted.get().getPrecioLista());
+        assertEquals(new BigDecimal("15.00"), persisted.get().getPorcentajeDescuento());
+        assertEquals("Habitual", persisted.get().getCategoriaClienteNombre());
+        assertEquals("EFECTIVO", persisted.get().getMedioPagoPreferido());
+
+        assertEquals(new BigDecimal("11900.00"), res.getPrecioLista());
+        assertEquals(new BigDecimal("0.00"), res.getPorcentajeDescuento());
+        assertNull(res.getCategoriaClienteNombre());
         assertEquals(new BigDecimal("11900.00"), res.getCostoAcordado());
         assertEquals(new BigDecimal("11900.00"), res.getSaldoPendiente());
+        assertEquals("EFECTIVO", res.getMedioPagoPreferido());
         assertEquals(EstadoTurno.RESERVADO, res.getEstado());
+
+        // Vista profesional sí ve la categoría y el precio de lista real
+        mockSecurityContext("prof-sub-001", "ROL_PROFESIONAL");
+        TurnoResponseDTO vistaProf = turnoService.mapToDTO(persisted.get());
+        assertEquals(new BigDecimal("14000.00"), vistaProf.getPrecioLista());
+        assertEquals(new BigDecimal("15.00"), vistaProf.getPorcentajeDescuento());
+        assertEquals("Habitual", vistaProf.getCategoriaClienteNombre());
     }
 
     @Test
@@ -947,5 +972,107 @@ class TurnoServiceReglasNegocioTest {
         assertTrue(ausente.getSesionPackDevuelta());
         assertEquals(1, pack.getSesionesConsumidas());
         assertEquals(1, pack.getSesionesEjecutadas());
+    }
+
+    @Test
+    @DisplayName("ROL_PACIENTE tiene prohibido registrar pagos directamente (AccessDeniedException)")
+    void testPacienteNoPuedeRegistrarPagoDirecto() {
+        mockSecurityContext("user-sub-001", "ROL_PACIENTE");
+
+        assertThrows(AccessDeniedException.class, () -> turnoService.registrarPago(1L, PagoRequestDTO.builder()
+                .medioPago("EFECTIVO")
+                .monto(new BigDecimal("15000.00"))
+                .build()));
+    }
+
+    @Test
+    @DisplayName("Profesional puede agendar, modificar turno activo y cancelar (<24h) sin penalizar al paciente ni cobrar doble")
+    void testProfesionalAgendaModificaYCancelaSinPenalidad() {
+        mockSecurityContext("prof-sub-001", "ROL_PROFESIONAL");
+        when(catalogoClient.obtenerMiPerfilProfesional())
+                .thenReturn(ContactoProfesionalDTO.builder().id(1L).nombre("Carlos").apellido("González").build());
+        when(pacienteService.obtenerEntidadPorId(1L)).thenReturn(pacienteTest);
+
+        // No puede agendar en la agenda de otro profesional
+        assertThrows(AccessDeniedException.class, () -> turnoService.solicitarTurno(TurnoRequestDTO.builder()
+                .pacienteId(1L)
+                .profesionalId(2L)
+                .servicioId(5L)
+                .fecha(LocalDate.of(2026, 11, 20))
+                .horaInicio(LocalTime.of(9, 0))
+                .build()));
+
+        CompatibilidadRecursoDTO compat = CompatibilidadRecursoDTO.builder()
+                .profesionalId(1L)
+                .servicioId(5L)
+                .duracionMinutos(30)
+                .costo(new BigDecimal("14000.00"))
+                .sedeId(1L)
+                .consultorioFijoId(1L)
+                .equipamientosIds(List.of())
+                .build();
+        when(catalogoClient.obtenerCompatibilidad(eq(1L), eq(5L), any(), any())).thenReturn(compat);
+        when(turnoRepository.save(any(Turno.class))).thenAnswer(inv -> {
+            Turno t = inv.getArgument(0);
+            if (t.getId() == null) t.setId(201L);
+            return t;
+        });
+
+        TurnoResponseDTO agendado = turnoService.solicitarTurno(TurnoRequestDTO.builder()
+                .pacienteId(1L)
+                .profesionalId(1L)
+                .servicioId(5L)
+                .fecha(LocalDate.of(2026, 11, 20))
+                .horaInicio(LocalTime.of(9, 0))
+                .build());
+        assertEquals(201L, agendado.getId());
+        assertEquals(EstadoTurno.RESERVADO, agendado.getEstado());
+
+        // Modifica el turno RESERVADO para otra hora/fecha
+        PackPaciente pack = PackPaciente.builder()
+                .id(30L)
+                .paciente(pacienteTest)
+                .profesionalId(1L)
+                .cantidadSesionesTotal(4)
+                .sesionesConsumidas(2)
+                .sesionesEjecutadas(1)
+                .estado(EstadoPackPaciente.ACTIVO)
+                .cuotas(new ArrayList<>())
+                .build();
+        Turno turnoExistente = Turno.builder()
+                .id(202L)
+                .paciente(pacienteTest)
+                .profesionalId(1L)
+                .servicioId(5L)
+                .consultorioId(1L)
+                .sedeId(1L)
+                .fecha(LocalDate.of(2026, 11, 15))
+                .horaInicio(LocalTime.of(15, 0))
+                .horaFin(LocalTime.of(15, 30))
+                .costoAcordado(BigDecimal.ZERO)
+                .packPaciente(pack)
+                .numeroSesionPack(2)
+                .sesionPackDevuelta(false)
+                .estado(EstadoTurno.CONFIRMADO)
+                .pagado(true)
+                .equipamientos(new ArrayList<>())
+                .build();
+        when(turnoRepository.findById(202L)).thenReturn(Optional.of(turnoExistente));
+
+        TurnoResponseDTO modificado = turnoService.reprogramarTurno(202L, ReprogramacionTurnoRequestDTO.builder()
+                .nuevaFecha(LocalDate.of(2026, 11, 22))
+                .nuevaHoraInicio(LocalTime.of(11, 0))
+                .build());
+        assertEquals(LocalDate.of(2026, 11, 22), modificado.getFecha());
+        assertEquals(EstadoTurno.CONFIRMADO, modificado.getEstado());
+
+        // Cancela el turno incluso a 5 horas del inicio -> sin penalización y devuelve sesión del pack
+        turnoExistente.setFecha(LocalDate.of(2026, 11, 15));
+        turnoExistente.setHoraInicio(LocalTime.of(15, 0));
+        TurnoResponseDTO cancelado = turnoService.cancelarTurnoPaciente(202L);
+        assertEquals(EstadoTurno.CANCELADO_PACIENTE, cancelado.getEstado());
+        assertEquals(0, pacienteTest.getCantidadPenalizaciones());
+        assertTrue(cancelado.getSesionPackDevuelta());
+        assertEquals(1, pack.getSesionesConsumidas());
     }
 }

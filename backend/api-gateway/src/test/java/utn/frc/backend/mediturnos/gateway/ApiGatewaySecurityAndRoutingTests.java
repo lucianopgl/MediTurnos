@@ -179,18 +179,53 @@ class ApiGatewaySecurityAndRoutingTests {
     }
 
     @Test
-    @DisplayName("CV-08 (403): Profesional intentando solicitar turno (POST /api/reservas/turnos) recibe 403 Forbidden")
-    void givenProfesionalToken_whenPostTurno_thenReturns403() {
+    @DisplayName("Profesional autenticado puede solicitar turno para paciente (POST /api/reservas/turnos) enruta y retorna 201 Created")
+    void givenProfesionalToken_whenPostTurno_thenRoutesToReservas() {
         webTestClient
                 .mutateWith(mockJwt().authorities(new SimpleGrantedAuthority("ROL_PROFESIONAL")))
                 .post()
                 .uri("/api/reservas/turnos")
                 .contentType(MediaType.APPLICATION_JSON)
-                .bodyValue("{\"servicioId\": 1, \"profesionalId\": 2, \"fecha\": \"2026-11-15\", \"horaInicio\": \"09:00\"}")
+                .bodyValue("{\"pacienteId\": 1, \"servicioId\": 1, \"profesionalId\": 2, \"fecha\": \"2026-11-15\", \"horaInicio\": \"09:00\"}")
+                .exchange()
+                .expectStatus().isCreated()
+                .expectBody()
+                .jsonPath("$.id").isEqualTo(10)
+                .jsonPath("$.estado").isEqualTo("RESERVADO");
+    }
+
+    @Test
+    @DisplayName("CV-08 (403): Paciente intentando registrar pago de turno o consultar categorías recibe 403 Forbidden")
+    void givenPacienteToken_whenPostPagoOrGetCategorias_thenReturns403() {
+        webTestClient
+                .mutateWith(mockJwt().authorities(new SimpleGrantedAuthority("ROL_PACIENTE")))
+                .post()
+                .uri("/api/reservas/turnos/1/pagos")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{\"medioPago\":\"EFECTIVO\",\"monto\":15000}")
                 .exchange()
                 .expectStatus().isForbidden()
                 .expectBody()
-                .jsonPath("$.status").isEqualTo(403)
+                .jsonPath("$.ruleCode").isEqualTo("FORBIDDEN");
+
+        webTestClient
+                .mutateWith(mockJwt().authorities(new SimpleGrantedAuthority("ROL_PACIENTE")))
+                .post()
+                .uri("/api/reservas/packs-paciente/1/pagos")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{\"medioPago\":\"EFECTIVO\",\"monto\":12000}")
+                .exchange()
+                .expectStatus().isForbidden()
+                .expectBody()
+                .jsonPath("$.ruleCode").isEqualTo("FORBIDDEN");
+
+        webTestClient
+                .mutateWith(mockJwt().authorities(new SimpleGrantedAuthority("ROL_PACIENTE")))
+                .get()
+                .uri("/api/reservas/categorias-cliente")
+                .exchange()
+                .expectStatus().isForbidden()
+                .expectBody()
                 .jsonPath("$.ruleCode").isEqualTo("FORBIDDEN");
     }
 
@@ -486,6 +521,29 @@ class ApiGatewaySecurityAndRoutingTests {
                 .uri("/api/reservas/turnos/1/pagos")
                 .contentType(MediaType.APPLICATION_JSON)
                 .bodyValue("{\"medioPago\":\"EFECTIVO\",\"monto\":15000}")
+                .exchange()
+                .expectStatus().isCreated();
+
+        webTestClient
+                .mutateWith(mockJwt().authorities(new SimpleGrantedAuthority("ROL_PROFESIONAL")))
+                .get()
+                .uri("/api/reservas/pacientes/dni/30111222")
+                .exchange()
+                .expectStatus().isOk();
+
+        webTestClient
+                .mutateWith(mockJwt().authorities(new SimpleGrantedAuthority("ROL_PROFESIONAL")))
+                .put()
+                .uri("/api/reservas/turnos/1/reprogramacion")
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{\"nuevaFecha\":\"2026-11-20\",\"nuevaHoraInicio\":\"10:00\"}")
+                .exchange()
+                .expectStatus().isCreated();
+
+        webTestClient
+                .mutateWith(mockJwt().authorities(new SimpleGrantedAuthority("ROL_PROFESIONAL")))
+                .patch()
+                .uri("/api/reservas/turnos/1/cancelacion")
                 .exchange()
                 .expectStatus().isCreated();
     }

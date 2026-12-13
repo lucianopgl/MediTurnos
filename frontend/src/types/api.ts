@@ -311,6 +311,7 @@ export interface TurnoRequestDTO {
   fecha: string;
   horaInicio: string;
   direccionDomicilio?: string;
+  medioPagoPreferido?: string;
 }
 
 export interface TurnoResponseDTO {
@@ -343,6 +344,7 @@ export interface TurnoResponseDTO {
   sesionPackDevuelta?: boolean;
   estado: EstadoTurno;
   pagado: boolean;
+  medioPagoPreferido?: string | null;
   fechaCreacion: string;
   fechaActualizacion?: string | null;
 }
@@ -488,6 +490,7 @@ export interface PackPacienteRequestDTO {
   packOfertaId: number;
   pacienteId?: number;
   cantidadCuotas?: number;
+  medioPagoPreferido?: string;
 }
 
 export interface PackPacienteResponseDTO {
@@ -510,6 +513,7 @@ export interface PackPacienteResponseDTO {
   montoPagado: number;
   saldoPendiente: number;
   estado: EstadoPackPaciente;
+  medioPagoPreferido?: string | null;
   estadoFinanciero: EstadoFinancieroPack;
   saldoAtrasado: number;
   montoAdelantado: number;
@@ -543,7 +547,7 @@ export interface TarifaPacienteDTO {
   servicioNombre?: string | null;
   precioLista: number;
   categoriaClienteId?: number | null;
-  categoriaClienteNombre: string;
+  categoriaClienteNombre?: string | null;
   porcentajeDescuento: number;
   montoDescuento: number;
   precioFinal: number;
@@ -560,8 +564,8 @@ export interface CuentaCorrienteClienteDTO {
   profesionalId: number;
   profesionalNombreCompleto: string;
   categoriaId?: number | null;
-  categoriaNombre: string;
-  porcentajeDescuento: number;
+  categoriaNombre?: string | null;
+  porcentajeDescuento?: number | null;
   saldoFavor: number;
   saldoPendienteTurnos: number;
   saldoPendientePacks: number;

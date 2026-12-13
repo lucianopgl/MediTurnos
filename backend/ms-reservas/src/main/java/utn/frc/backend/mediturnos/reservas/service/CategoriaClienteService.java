@@ -211,16 +211,20 @@ public class CategoriaClienteService {
         List<PackPacienteResponseDTO> packsDisponibles = packPacienteService
                 .listarPacksDisponiblesParaReserva(pacienteTargetId, profesionalId, servicioId);
 
+        boolean ocultarCategoria = hasRole(auth, "ROL_PACIENTE")
+                && !hasRole(auth, "ROL_ADMIN")
+                && !hasRole(auth, "ROL_PROFESIONAL");
+
         return TarifaPacienteDTO.builder()
                 .pacienteId(pacienteTargetId)
                 .profesionalId(profesionalId)
                 .servicioId(servicioId)
                 .servicioNombre(servicio != null ? servicio.getNombre() : null)
-                .precioLista(tarifa.precioLista)
-                .categoriaClienteId(tarifa.categoriaId)
-                .categoriaClienteNombre(tarifa.categoriaNombre)
-                .porcentajeDescuento(tarifa.porcentajeDescuento)
-                .montoDescuento(tarifa.montoDescuento)
+                .precioLista(ocultarCategoria ? tarifa.precioFinal : tarifa.precioLista)
+                .categoriaClienteId(ocultarCategoria ? null : tarifa.categoriaId)
+                .categoriaClienteNombre(ocultarCategoria ? null : tarifa.categoriaNombre)
+                .porcentajeDescuento(ocultarCategoria ? BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP) : tarifa.porcentajeDescuento)
+                .montoDescuento(ocultarCategoria ? BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP) : tarifa.montoDescuento)
                 .precioFinal(tarifa.precioFinal)
                 .saldoFavorDisponible(saldoFavor)
                 .packsActivosDisponibles(packsDisponibles)

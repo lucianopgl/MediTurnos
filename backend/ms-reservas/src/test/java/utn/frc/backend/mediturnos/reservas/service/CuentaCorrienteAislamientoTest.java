@@ -170,33 +170,35 @@ class CuentaCorrienteAislamientoTest {
         CuentaCorrienteClienteDTO ctaProf2 = miCuenta.getCuentasPorProfesional().stream()
                 .filter(c -> c.getProfesionalId().equals(2L)).findFirst().orElseThrow();
 
-        // Con Prof 1: ATRASADO ($6.000), categoría Habitual 15%, saldoFavor $0
+        // Con Prof 1: ATRASADO ($6.000), saldoFavor $0, categoría oculta para ROL_PACIENTE
         assertEquals(EstadoFinancieroPack.ATRASADO, ctaProf1.getEstadoCuenta());
         assertEquals(new BigDecimal("6000.00"), ctaProf1.getSaldoAtrasado());
         assertEquals(new BigDecimal("0.00"), ctaProf1.getSaldoFavor());
-        assertEquals("Habitual", ctaProf1.getCategoriaNombre());
+        assertNull(ctaProf1.getCategoriaId());
+        assertNull(ctaProf1.getCategoriaNombre());
+        assertNull(ctaProf1.getPorcentajeDescuento());
         assertEquals(2, ctaProf1.getPacks().get(0).getCuotaActualNumero());
 
-        // Con Prof 2: ADELANTADO ($0 atrasado), categoría Esporádico 0%, saldoFavor $4.000
+        // Con Prof 2: ADELANTADO ($0 atrasado), saldoFavor $4.000, categoría oculta para ROL_PACIENTE
         assertEquals(EstadoFinancieroPack.ADELANTADO, ctaProf2.getEstadoCuenta());
         assertEquals(new BigDecimal("0.00"), ctaProf2.getSaldoAtrasado());
         assertEquals(new BigDecimal("4000.00"), ctaProf2.getSaldoFavor());
-        assertEquals("Esporádico", ctaProf2.getCategoriaNombre());
+        assertNull(ctaProf2.getCategoriaId());
+        assertNull(ctaProf2.getCategoriaNombre());
+        assertNull(ctaProf2.getPorcentajeDescuento());
         assertEquals(3, ctaProf2.getPacks().get(0).getCuotaActualNumero());
 
-        // Y en la vista del Profesional 1 únicamente aparece su saldo (sin contaminarse con Prof 2)
+        // Y en la vista del Profesional 1 únicamente aparece su saldo y sus pacientes con turnos/packs (sí ve la categoría)
         mockAuth("prof-1", "ROL_PROFESIONAL");
         when(catalogoClient.obtenerMiPerfilProfesional()).thenReturn(ContactoProfesionalDTO.builder().id(1L).build());
         when(packPacienteRepository.findByProfesionalIdOrderByFechaCompraDesc(1L)).thenReturn(List.of(packProf1Atrasado));
         when(turnoRepository.findByProfesionalIdOrderByFechaDescHoraInicioDesc(1L)).thenReturn(List.of());
         when(pagoRepository.findByProfesionalIdOrderByFechaPagoDesc(1L)).thenReturn(List.of());
-        when(pacienteCategoriaRepository.findByProfesionalId(1L)).thenReturn(List.of());
-        when(saldoFavorRepository.findByProfesionalId(1L)).thenReturn(List.of());
-        when(pacienteRepository.findAllByOrderByApellidoAscNombreAsc()).thenReturn(List.of(paciente));
 
         List<CuentaCorrienteClienteDTO> listadoProf1 = cuentaCorrienteService.listarCuentasCorrientesProfesional(null);
         assertEquals(1, listadoProf1.size());
         assertEquals(EstadoFinancieroPack.ATRASADO, listadoProf1.get(0).getEstadoCuenta());
+        assertEquals("Habitual", listadoProf1.get(0).getCategoriaNombre());
         assertEquals(new BigDecimal("30000.00"), listadoProf1.get(0).getSaldoPendientePacks());
         assertEquals(new BigDecimal("0.00"), listadoProf1.get(0).getSaldoFavor());
     }

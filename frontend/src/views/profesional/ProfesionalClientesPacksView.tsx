@@ -33,6 +33,7 @@ import type {
   EstadoFinancieroPack,
   PackOfertaDTO,
   PackPacienteResponseDTO,
+  PacienteResponseDTO,
   ProfesionalResponseDTO,
   ResumenFinancieroProfesionalDTO,
   ServicioResponseDTO,
@@ -79,10 +80,20 @@ export function ProfesionalClientesPacksView({
   const [submittingCobro, setSubmittingCobro] = useState(false);
 
   // Modal Otorgar Pack
-  const [otorgarPaciente, setOtorgarPaciente] = useState<CuentaCorrienteClienteDTO | null>(null);
+  const [otorgarPaciente, setOtorgarPaciente] = useState<{
+    pacienteId: number;
+    pacienteNombreCompleto: string;
+  } | null>(null);
   const [otorgarPackOfertaId, setOtorgarPackOfertaId] = useState('');
   const [otorgarCuotas, setOtorgarCuotas] = useState('');
   const [submittingOtorgar, setSubmittingOtorgar] = useState(false);
+
+  // Modal Buscar paciente por DNI para otorgar pack nuevo
+  const [dniModalOpen, setDniModalOpen] = useState(false);
+  const [dniBusqueda, setDniBusqueda] = useState('');
+  const [buscandoDni, setBuscandoDni] = useState(false);
+  const [pacienteEncontradoDni, setPacienteEncontradoDni] = useState<PacienteResponseDTO | null>(null);
+  const [dniError, setDniError] = useState<string | null>(null);
 
   // Modal Oferta de Pack (ABM)
   const [packModalOpen, setPackModalOpen] = useState(false);
@@ -181,7 +192,7 @@ export function ProfesionalClientesPacksView({
       ? cuotaAct.saldoPendiente
       : pack.saldoPendiente;
     setCobroTarget({ kind: 'PACK', cliente, pack });
-    setCobroMedio('EFECTIVO');
+    setCobroMedio(pack.medioPagoPreferido || 'EFECTIVO');
     setCobroMonto(String(defaultMonto));
     setCobroCuotaNumero('');
     setCobroComprobante('');
@@ -191,7 +202,7 @@ export function ProfesionalClientesPacksView({
 
   const openCobroTurno = (cliente: CuentaCorrienteClienteDTO, turno: TurnoResponseDTO) => {
     setCobroTarget({ kind: 'TURNO', cliente, turno });
-    setCobroMedio('EFECTIVO');
+    setCobroMedio(turno.medioPagoPreferido || 'EFECTIVO');
     setCobroMonto(String(turno.saldoPendiente));
     setCobroCuotaNumero('');
     setCobroComprobante('');
@@ -260,12 +271,36 @@ export function ProfesionalClientesPacksView({
     }
   };
 
-  const openOtorgarPack = (cliente: CuentaCorrienteClienteDTO) => {
+  const openOtorgarPack = (cliente: { pacienteId: number; pacienteNombreCompleto: string }) => {
     const first = packsOfertaActivos[0] ?? null;
     setOtorgarPaciente(cliente);
     setOtorgarPackOfertaId(first ? String(first.id) : '');
     setOtorgarCuotas(first ? String(first.cantidadCuotasDefault) : '1');
     setErrorBanner(null);
+  };
+
+  const openBuscarPorDniModal = () => {
+    setDniBusqueda('');
+    setPacienteEncontradoDni(null);
+    setDniError(null);
+    setDniModalOpen(true);
+  };
+
+  const handleBuscarPacienteDni = async (e: FormEvent) => {
+    e.preventDefault();
+    const dniNorm = dniBusqueda.trim();
+    if (!dniNorm) return;
+    setBuscandoDni(true);
+    setDniError(null);
+    setPacienteEncontradoDni(null);
+    try {
+      const pac = await reservasApi.buscarPacientePorDni(dniNorm);
+      setPacienteEncontradoDni(pac);
+    } catch (err) {
+      setDniError(formatApiError(err).message);
+    } finally {
+      setBuscandoDni(false);
+    }
   };
 
   const selectedOfertaParaOtorgar = useMemo(
@@ -566,23 +601,34 @@ export function ProfesionalClientesPacksView({
                   onChange={(e) => setSearchCliente(e.target.value)}
                 />
               </div>
-              <div className="md:col-span-6 flex flex-wrap gap-2">
-                {(['TODOS', 'ATRASADO', 'AL_DIA', 'ADELANTADO'] as const).map((est) => (
-                  <Button
-                    key={est}
-                    variant={estadoFilter === est ? 'primary' : 'secondary'}
-                    size="sm"
-                    onClick={() => setEstadoFilter(est)}
-                  >
-                    {est === 'TODOS'
-                      ? `Todos (${cuentas.length})`
-                      : est === 'ATRASADO'
-                        ? `Atrasados (${resumen?.pacientesAtrasados ?? 0})`
-                        : est === 'AL_DIA'
-                          ? `Al día (${resumen?.pacientesAlDia ?? 0})`
-                          : `Adelantados (${resumen?.pacientesAdelantados ?? 0})`}
-                  </Button>
-                ))}
+              <div className="md:col-span-6 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap gap-2">
+                  {(['TODOS', 'ATRASADO', 'AL_DIA', 'ADELANTADO'] as const).map((est) => (
+                    <Button
+                      key={est}
+                      variant={estadoFilter === est ? 'primary' : 'secondary'}
+                      size="sm"
+                      onClick={() => setEstadoFilter(est)}
+                    >
+                      {est === 'TODOS'
+                        ? `Todos (${cuentas.length})`
+                        : est === 'ATRASADO'
+                          ? `Atrasados (${resumen?.pacientesAtrasados ?? 0})`
+                          : est === 'AL_DIA'
+                            ? `Al día (${resumen?.pacientesAlDia ?? 0})`
+                            : `Adelantados (${resumen?.pacientesAdelantados ?? 0})`}
+                    </Button>
+                  ))}
+                </div>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={packsOfertaActivos.length === 0}
+                  leftIcon={<PackagePlus className="h-3.5 w-3.5" />}
+                  onClick={openBuscarPorDniModal}
+                >
+                  Otorgar pack por DNI
+                </Button>
               </div>
             </div>
           </Card>
@@ -982,6 +1028,26 @@ export function ProfesionalClientesPacksView({
       >
         {cobroTarget && (
           <form onSubmit={(e) => void handleConfirmCobro(e)} className="space-y-4">
+            {(cobroTarget.kind === 'PACK'
+              ? cobroTarget.pack?.medioPagoPreferido
+              : cobroTarget.turno?.medioPagoPreferido) && (
+              <div className="text-caption text-muted">
+                Preferencia elegida por el paciente:{' '}
+                <span className="font-medium text-ink">
+                  {(cobroTarget.kind === 'PACK'
+                    ? cobroTarget.pack?.medioPagoPreferido
+                    : cobroTarget.turno?.medioPagoPreferido) === 'EFECTIVO'
+                    ? 'Efectivo'
+                    : (cobroTarget.kind === 'PACK'
+                        ? cobroTarget.pack?.medioPagoPreferido
+                        : cobroTarget.turno?.medioPagoPreferido) === 'MERCADOPAGO_QR'
+                      ? 'Mercado Pago / QR'
+                      : (cobroTarget.kind === 'PACK'
+                          ? cobroTarget.pack?.medioPagoPreferido
+                          : cobroTarget.turno?.medioPagoPreferido)}
+                </span>
+              </div>
+            )}
             <Select
               label="Medio de pago"
               value={cobroMedio}
@@ -1286,6 +1352,68 @@ export function ProfesionalClientesPacksView({
             />
             <span>Definir como categoría por defecto para pacientes nuevos</span>
           </label>
+        </form>
+      </Modal>
+
+      {/* MODAL BUSCAR PACIENTE POR DNI PARA OTORGAR PACK */}
+      <Modal
+        open={dniModalOpen}
+        onClose={() => setDniModalOpen(false)}
+        title="Buscar paciente por DNI"
+        description="Buscá un paciente puntual por su DNI exacto para otorgarle un pack de sesiones."
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setDniModalOpen(false)}>
+              Cancelar
+            </Button>
+            {pacienteEncontradoDni && (
+              <Button
+                variant="primary"
+                onClick={() => {
+                  const pac = pacienteEncontradoDni;
+                  setDniModalOpen(false);
+                  openOtorgarPack({
+                    pacienteId: pac.id,
+                    pacienteNombreCompleto: `${pac.nombre} ${pac.apellido}`.trim(),
+                  });
+                }}
+              >
+                Continuar y otorgar pack
+              </Button>
+            )}
+          </>
+        }
+      >
+        <form onSubmit={(e) => void handleBuscarPacienteDni(e)} className="space-y-4">
+          <div className="flex items-end gap-2">
+            <Input
+              label="DNI exacto del paciente"
+              mono
+              required
+              containerClassName="flex-1"
+              placeholder="Ej. 40111222"
+              value={dniBusqueda}
+              onChange={(e) => setDniBusqueda(e.target.value)}
+            />
+            <Button type="submit" variant="primary" loading={buscandoDni}>
+              Buscar
+            </Button>
+          </div>
+          {dniError && (
+            <AlertBanner variant="warning" title="Sin resultados">
+              {dniError}
+            </AlertBanner>
+          )}
+          {pacienteEncontradoDni && (
+            <div className="rounded-lg border border-brand-accent-border bg-brand-accent-soft p-3.5 text-body-sm">
+              <div className="font-semibold text-ink">
+                {pacienteEncontradoDni.nombre} {pacienteEncontradoDni.apellido}
+              </div>
+              <div className="text-caption mt-0.5 text-muted">
+                DNI {pacienteEncontradoDni.dni} · {pacienteEncontradoDni.email}
+              </div>
+            </div>
+          )}
         </form>
       </Modal>
     </div>

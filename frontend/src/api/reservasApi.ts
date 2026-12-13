@@ -55,6 +55,8 @@ export const reservasApi = {
     }),
   obtenerPacientePorId: (id: number) =>
     apiRequest<PacienteResponseDTO>(`/reservas/pacientes/${id}`),
+  buscarPacientePorDni: (dni: string) =>
+    apiRequest<PacienteResponseDTO>(`/reservas/pacientes/dni/${encodeURIComponent(dni.trim())}`),
   listarPacientes: (q?: string) =>
     apiRequest<PacienteResponseDTO[]>('/reservas/pacientes', {
       query: q ? { q } : undefined,

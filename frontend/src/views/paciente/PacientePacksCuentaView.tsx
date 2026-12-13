@@ -15,25 +15,39 @@ import {
 } from '@/components/ui';
 import { formatArs } from '@/lib/scheduleUtils';
 import type {
-  CuentaCorrienteClienteDTO,
   MiCuentaPacienteDTO,
   PackOfertaDTO,
-  PackPacienteResponseDTO,
   ServicioResponseDTO,
-  TurnoResponseDTO,
 } from '@/types/api';
 
-interface PagoTarget {
-  kind: 'PACK' | 'TURNO';
-  cuenta: CuentaCorrienteClienteDTO;
-  pack?: PackPacienteResponseDTO;
-  turno?: TurnoResponseDTO;
+export interface ReservaPackPreset {
+  profesionalId: number;
+  servicioId: number;
+  packPacienteId: number;
+}
+
+function formatMedioPagoLabel(medio?: string | null): string {
+  switch (medio) {
+    case 'EFECTIVO':
+      return 'Efectivo';
+    case 'MERCADOPAGO_QR':
+      return 'Mercado Pago / QR';
+    case 'TRANSFERENCIA':
+    case 'TRANSFERENCIA_BANCARIA':
+      return 'Transferencia Bancaria';
+    case 'TARJETA_DEBITO':
+      return 'Tarjeta de Débito';
+    case 'SALDO_FAVOR':
+      return 'Saldo a favor';
+    default:
+      return medio || 'Efectivo';
+  }
 }
 
 export function PacientePacksCuentaView({
   onGoToReservar,
 }: {
-  onGoToReservar?: () => void;
+  onGoToReservar?: (preset: ReservaPackPreset) => void;
 }) {
   const [miCuenta, setMiCuenta] = useState<MiCuentaPacienteDTO | null>(null);
   const [packsDisponibles, setPacksDisponibles] = useState<PackOfertaDTO[]>([]);
@@ -45,15 +59,8 @@ export function PacientePacksCuentaView({
   // Modal Adquirir Pack
   const [ofertaSeleccionada, setOfertaSeleccionada] = useState<PackOfertaDTO | null>(null);
   const [cuotasElegidas, setCuotasElegidas] = useState('4');
+  const [medioPagoAdquirir, setMedioPagoAdquirir] = useState('EFECTIVO');
   const [adquiriendo, setAdquiriendo] = useState(false);
-
-  // Modal Pago / Adelanto
-  const [pagoTarget, setPagoTarget] = useState<PagoTarget | null>(null);
-  const [medioPago, setMedioPago] = useState('EFECTIVO');
-  const [monto, setMonto] = useState('');
-  const [cuotaNumero, setCuotaNumero] = useState('');
-  const [comprobante, setComprobante] = useState('');
-  const [pagando, setPagando] = useState(false);
 
   const cargar = useCallback(async () => {
     setLoading(true);
@@ -83,6 +90,7 @@ export function PacientePacksCuentaView({
   const openAdquirirModal = (oferta: PackOfertaDTO) => {
     setOfertaSeleccionada(oferta);
     setCuotasElegidas(String(oferta.cantidadCuotasDefault));
+    setMedioPagoAdquirir('EFECTIVO');
     setErrorBanner(null);
   };
 
@@ -96,6 +104,7 @@ export function PacientePacksCuentaView({
       const creado = await reservasApi.otorgarOAdquirirPack({
         packOfertaId: ofertaSeleccionada.id,
         cantidadCuotas: cuotasElegidas ? Number(cuotasElegidas) : undefined,
+        medioPagoPreferido: medioPagoAdquirir,
       });
       setOfertaSeleccionada(null);
       setSuccessMsg(
@@ -106,79 +115,6 @@ export function PacientePacksCuentaView({
       setErrorBanner(formatApiError(err));
     } finally {
       setAdquiriendo(false);
-    }
-  };
-
-  const openPagoPack = (cuenta: CuentaCorrienteClienteDTO, pack: PackPacienteResponseDTO) => {
-    const cuotaAct = pack.cuotas.find((q) => q.numeroCuota === pack.cuotaActualNumero);
-    const defaultMonto =
-      cuotaAct && cuotaAct.saldoPendiente > 0 ? cuotaAct.saldoPendiente : pack.saldoPendiente;
-    setPagoTarget({ kind: 'PACK', cuenta, pack });
-    setMedioPago('EFECTIVO');
-    setMonto(String(defaultMonto));
-    setCuotaNumero('');
-    setComprobante('');
-    setErrorBanner(null);
-  };
-
-  const openPagoTurno = (cuenta: CuentaCorrienteClienteDTO, turno: TurnoResponseDTO) => {
-    setPagoTarget({ kind: 'TURNO', cuenta, turno });
-    setMedioPago('EFECTIVO');
-    setMonto(String(turno.saldoPendiente));
-    setCuotaNumero('');
-    setComprobante('');
-    setErrorBanner(null);
-  };
-
-  const saldoObjetivo = useMemo(() => {
-    if (!pagoTarget) return 0;
-    return pagoTarget.kind === 'PACK'
-      ? (pagoTarget.pack?.saldoPendiente ?? 0)
-      : (pagoTarget.turno?.saldoPendiente ?? 0);
-  }, [pagoTarget]);
-
-  const montoNum = Number(monto) || 0;
-  const excedenteFavor =
-    medioPago !== 'SALDO_FAVOR' && montoNum > saldoObjetivo
-      ? Number((montoNum - saldoObjetivo).toFixed(2))
-      : 0;
-
-  const handleConfirmPago = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!pagoTarget || montoNum <= 0) return;
-    setPagando(true);
-    setErrorBanner(null);
-    setSuccessMsg(null);
-    try {
-      const compTrim = comprobante.trim() || undefined;
-      let resp;
-      if (pagoTarget.kind === 'PACK' && pagoTarget.pack) {
-        resp = await reservasApi.registrarPagoPack(pagoTarget.pack.id, {
-          medioPago,
-          monto: montoNum,
-          comprobanteReferencia: compTrim,
-          cuotaNumero: cuotaNumero ? Number(cuotaNumero) : undefined,
-        });
-      } else if (pagoTarget.kind === 'TURNO' && pagoTarget.turno) {
-        resp = await reservasApi.registrarPagoTurno(pagoTarget.turno.id, {
-          medioPago,
-          monto: montoNum,
-          comprobanteReferencia: compTrim,
-        });
-      }
-      setPagoTarget(null);
-      if (resp && resp.excedenteSaldoFavor > 0) {
-        setSuccessMsg(
-          `Pago registrado (${resp.comprobanteReferencia}). Tu excedente de ${formatArs(resp.excedenteSaldoFavor)} quedó guardado como saldo a favor con este profesional.`,
-        );
-      } else {
-        setSuccessMsg(`Pago de ${formatArs(montoNum)} registrado correctamente.`);
-      }
-      await cargar();
-    } catch (err) {
-      setErrorBanner(formatApiError(err));
-    } finally {
-      setPagando(false);
     }
   };
 
@@ -250,15 +186,14 @@ export function PacientePacksCuentaView({
         <div>
           <h2 className="text-title-lg text-ink">Tu estado por profesional</h2>
           <p className="text-body-sm text-muted">
-            Cada profesional lleva una cuenta corriente, categoría de descuento, saldo a favor y plan de
-            cuotas independiente.
+            Cada profesional lleva una cuenta corriente, saldo a favor y plan de cuotas independiente.
           </p>
         </div>
 
         {!miCuenta || miCuenta.cuentasPorProfesional.length === 0 ? (
           <Card>
             <p className="text-body-sm text-muted">
-              Todavía no tenés packs, descuentos o movimientos registrados con profesionales.
+              Todavía no tenés packs o movimientos registrados con profesionales.
             </p>
           </Card>
         ) : (
@@ -270,10 +205,6 @@ export function PacientePacksCuentaView({
                     <div className="flex flex-wrap items-center gap-2">
                       <h3 className="text-title-md text-ink">{cta.profesionalNombreCompleto}</h3>
                       <FinancialStatusBadge estado={cta.estadoCuenta} />
-                      <Badge variant="neutral">
-                        Categoría: {cta.categoriaNombre}
-                        {cta.porcentajeDescuento > 0 ? ` (${cta.porcentajeDescuento}% dto.)` : ''}
-                      </Badge>
                     </div>
                   </div>
                   <div className="flex flex-wrap gap-4 text-body-sm">
@@ -316,28 +247,37 @@ export function PacientePacksCuentaView({
                             Disponibles: {pk.sesionesRestantes} de {pk.cantidadSesionesTotal} sesiones
                           </Badge>
                         </div>
+                        <div className="text-caption mt-0.5 text-muted">
+                          Ofrecido por{' '}
+                          <span className="font-medium text-ink">{cta.profesionalNombreCompleto}</span>
+                          {' · '}
+                          {servMap.get(pk.servicioId)?.nombre ?? 'Prestación'}
+                        </div>
                         <div className="text-body-sm mt-1 font-medium text-brand-accent">
                           {pk.resumenCuotaActual}
                         </div>
                         <div className="text-caption mt-0.5 text-muted">
                           Abonado: <span className="font-mono-tabular text-ink">{formatArs(pk.montoPagado)}</span>{' '}
                           / <span className="font-mono-tabular text-ink">{formatArs(pk.precioTotal)}</span>
+                          {pk.medioPagoPreferido
+                            ? ` · Pago preferido: ${formatMedioPagoLabel(pk.medioPagoPreferido)}`
+                            : ''}
                         </div>
                       </div>
                       <div className="flex flex-wrap gap-2">
                         {pk.sesionesRestantes > 0 && onGoToReservar && (
-                          <Button variant="secondary" size="sm" onClick={onGoToReservar}>
-                            Reservar sesión
-                          </Button>
-                        )}
-                        {pk.saldoPendiente > 0 && pk.estado !== 'CANCELADO' && (
                           <Button
                             variant="primary"
                             size="sm"
-                            leftIcon={<Banknote className="h-3.5 w-3.5" />}
-                            onClick={() => openPagoPack(cta, pk)}
+                            onClick={() =>
+                              onGoToReservar({
+                                profesionalId: pk.profesionalId,
+                                servicioId: pk.servicioId,
+                                packPacienteId: pk.id,
+                              })
+                            }
                           >
-                            Pagar / Adelantar
+                            Reservar sesión
                           </Button>
                         )}
                       </div>
@@ -384,14 +324,9 @@ export function PacientePacksCuentaView({
                             Falta: {formatArs(t.saldoPendiente)}
                           </span>
                         </div>
-                        <Button
-                          variant="primary"
-                          size="sm"
-                          leftIcon={<Banknote className="h-3.5 w-3.5" />}
-                          onClick={() => openPagoTurno(cta, t)}
-                        >
-                          Pagar saldo
-                        </Button>
+                        <span className="text-caption text-muted">
+                          Abono confirmado en consulta por el profesional
+                        </span>
                       </div>
                     ))}
                   </div>
@@ -501,108 +436,17 @@ export function PacientePacksCuentaView({
                 ofertaSeleccionada.precioTotal / Math.max(1, Number(cuotasElegidas) || 1),
               )}.`}
             />
-          </form>
-        )}
-      </Modal>
-
-      {/* Modal Pagar / Adelantar Cuota o Turno */}
-      <Modal
-        open={Boolean(pagoTarget)}
-        onClose={() => setPagoTarget(null)}
-        title={
-          pagoTarget?.kind === 'PACK'
-            ? `Pagar pack · ${pagoTarget.pack?.nombrePack}`
-            : `Pagar turno #${pagoTarget?.turno?.id ?? ''}`
-        }
-        description={
-          pagoTarget
-            ? `Profesional: ${pagoTarget.cuenta.profesionalNombreCompleto} · Pendiente: ${formatArs(saldoObjetivo)}`
-            : undefined
-        }
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setPagoTarget(null)}>
-              Cancelar
-            </Button>
-            <Button
-              variant="primary"
-              loading={pagando}
-              disabled={montoNum <= 0}
-              onClick={(e) => void handleConfirmPago(e as unknown as FormEvent)}
-            >
-              Confirmar pago
-            </Button>
-          </>
-        }
-      >
-        {pagoTarget && (
-          <form onSubmit={(e) => void handleConfirmPago(e)} className="space-y-4">
             <Select
-              label="Medio de pago"
-              value={medioPago}
-              onChange={(e) => setMedioPago(e.target.value)}
+              label="Medio de pago preferido"
+              value={medioPagoAdquirir}
+              onChange={(e) => setMedioPagoAdquirir(e.target.value)}
+              helperText="Solo informativo: el profesional confirmará cada cobro de cuota."
               options={[
                 { value: 'EFECTIVO', label: 'Efectivo' },
-                { value: 'TRANSFERENCIA', label: 'Transferencia Bancaria' },
                 { value: 'MERCADOPAGO_QR', label: 'Mercado Pago / QR' },
+                { value: 'TRANSFERENCIA', label: 'Transferencia Bancaria' },
                 { value: 'TARJETA_DEBITO', label: 'Tarjeta de Débito' },
-                ...(pagoTarget.cuenta.saldoFavor > 0
-                  ? [
-                      {
-                        value: 'SALDO_FAVOR',
-                        label: `Usar saldo a favor (${formatArs(pagoTarget.cuenta.saldoFavor)} disponible)`,
-                      },
-                    ]
-                  : []),
               ]}
-            />
-
-            {pagoTarget.kind === 'PACK' && pagoTarget.pack && (
-              <Select
-                label="Cuota a abonar"
-                value={cuotaNumero}
-                onChange={(e) => setCuotaNumero(e.target.value)}
-                options={[
-                  { value: '', label: `En orden (${pagoTarget.pack.resumenCuotaActual})` },
-                  ...pagoTarget.pack.cuotas
-                    .filter((q) => q.saldoPendiente > 0)
-                    .map((q) => ({
-                      value: String(q.numeroCuota),
-                      label: `Cuota ${q.numeroCuota} · faltan ${formatArs(q.saldoPendiente)}`,
-                    })),
-                ]}
-              />
-            )}
-
-            <Input
-              label="Monto ($)"
-              type="number"
-              step="0.01"
-              min="0.01"
-              mono
-              required
-              value={monto}
-              onChange={(e) => setMonto(e.target.value)}
-              helperText="Podés abonar una parte, adelantar cuotas o abonar de más para dejar saldo a favor."
-            />
-
-            {excedenteFavor > 0 && (
-              <AlertBanner variant="info" title="Saldo a favor">
-                Al abonar de más, el excedente de <strong>{formatArs(excedenteFavor)}</strong> quedará a tu
-                favor para próximas atenciones con {pagoTarget.cuenta.profesionalNombreCompleto}.
-              </AlertBanner>
-            )}
-
-            <Input
-              label="Número de comprobante"
-              mono
-              placeholder={
-                medioPago === 'EFECTIVO' || medioPago === 'SALDO_FAVOR'
-                  ? 'Opcional (se autogenera)'
-                  : 'Ej. MP-2026-001'
-              }
-              value={comprobante}
-              onChange={(e) => setComprobante(e.target.value)}
             />
           </form>
         )}

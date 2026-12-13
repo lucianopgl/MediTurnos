@@ -135,11 +135,6 @@ export function ProfesionalPerfilView({ profesional, onUpdated }: ProfesionalPer
           onDismiss={() => setErrorBanner(null)}
         >
           <div>{errorBanner.message}</div>
-          {errorBanner.correlationId && (
-            <div className="mt-1 font-mono-tabular text-caption opacity-80">
-              ID de trazabilidad: {errorBanner.correlationId}
-            </div>
-          )}
         </AlertBanner>
       )}
 

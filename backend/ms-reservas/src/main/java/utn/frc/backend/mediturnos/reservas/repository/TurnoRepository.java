@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import utn.frc.backend.mediturnos.reservas.entity.Paciente;
 import utn.frc.backend.mediturnos.reservas.entity.Turno;
 
 import java.time.LocalDate;
@@ -26,6 +27,15 @@ public interface TurnoRepository extends JpaRepository<Turno, Long>, JpaSpecific
 
     @EntityGraph(attributePaths = {"paciente", "packPaciente"})
     List<Turno> findByPackPacienteIdOrderByFechaAscHoraInicioAsc(Long packPacienteId);
+
+    @Query("""
+        SELECT DISTINCT pac FROM Turno t
+        JOIN t.paciente pac
+        WHERE t.profesionalId = :profesionalId
+          AND pac.activo = true
+        ORDER BY pac.apellido ASC, pac.nombre ASC
+    """)
+    List<Paciente> buscarPacientesConTurnosPorProfesional(@Param("profesionalId") Long profesionalId);
 
     // 1. Colisión de Profesional (RN-03)
     @Query("""

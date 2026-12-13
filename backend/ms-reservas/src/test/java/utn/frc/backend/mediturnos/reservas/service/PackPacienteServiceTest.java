@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -121,12 +122,14 @@ class PackPacienteServiceTest {
         PackPacienteResponseDTO pack = packPacienteService.otorgarOAdquirirPack(PackPacienteRequestDTO.builder()
                 .packOfertaId(1L)
                 .cantidadCuotas(4)
+                .medioPagoPreferido("mercadopago_qr")
                 .build());
 
         assertEquals(4, pack.getCuotas().size());
         assertEquals(EstadoFinancieroPack.AL_DIA, pack.getEstadoFinanciero());
         assertEquals(1, pack.getCuotaActualNumero());
         assertEquals(new BigDecimal("8000.00"), pack.getAhorroEstimado());
+        assertEquals("MERCADOPAGO_QR", pack.getMedioPagoPreferido());
 
         // Simular que ya asistió 2 sesiones y pagó $18.000 ($12.000 Cuota 1 + $6.000 parcial Cuota 2)
         PackPaciente entity = PackPaciente.builder()
@@ -166,7 +169,17 @@ class PackPacienteServiceTest {
             return p;
         });
 
-        // Pago parcial de $18.000 -> cubre Cuota 1 completa y $6.000 de Cuota 2 -> ATRASADO ($6.000)
+        // El paciente no puede registrar pagos sobre su pack (exclusivo del profesional/admin)
+        assertThrows(AccessDeniedException.class, () -> packPacienteService.registrarPagoPack(50L, PagoPackRequestDTO.builder()
+                .monto(new BigDecimal("18000.00"))
+                .medioPago("EFECTIVO")
+                .build()));
+
+        // El profesional confirma pago parcial de $18.000 -> cubre Cuota 1 completa y $6.000 de Cuota 2 -> ATRASADO ($6.000)
+        mockAuth("prof-sub-1", "ROL_PROFESIONAL");
+        when(catalogoClient.obtenerMiPerfilProfesional())
+                .thenReturn(ContactoProfesionalDTO.builder().id(1L).build());
+
         PagoResponseDTO pagoParcial = packPacienteService.registrarPagoPack(50L, PagoPackRequestDTO.builder()
                 .monto(new BigDecimal("18000.00"))
                 .medioPago("EFECTIVO")

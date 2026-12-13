@@ -72,6 +72,9 @@ public class PackPaciente {
     @Builder.Default
     private EstadoPackPaciente estado = EstadoPackPaciente.ACTIVO;
 
+    @Column(name = "medio_pago_preferido", length = 40)
+    private String medioPagoPreferido;
+
     @CreationTimestamp
     @Column(name = "fecha_compra", nullable = false, updatable = false)
     private LocalDateTime fechaCompra;
