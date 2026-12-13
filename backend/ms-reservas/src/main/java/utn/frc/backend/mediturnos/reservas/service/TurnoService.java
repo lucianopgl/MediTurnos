@@ -61,7 +61,7 @@ public class TurnoService {
      */
     @Transactional
     public TurnoResponseDTO solicitarTurno(TurnoRequestDTO request) {
-        Paciente paciente = resolverPacienteParaOperacion(request.getPacienteId());
+        Paciente paciente = resolverPacienteParaOperacion(request.getPacienteId(), request.getProfesionalId());
 
         // 1. Validación de Catálogo (RN-01 y RN-02) vía RestClient síncrono
         CompatibilidadRecursoDTO compatibilidad = catalogoClient.obtenerCompatibilidad(
@@ -157,6 +157,10 @@ public class TurnoService {
         }
 
         // 4. Persistencia del Turno
+        String medioPreferido = (request.getMedioPagoPreferido() != null && !request.getMedioPagoPreferido().isBlank())
+                ? request.getMedioPagoPreferido().trim().toUpperCase(java.util.Locale.ROOT)
+                : (packAsociado != null ? packAsociado.getMedioPagoPreferido() : null);
+
         Turno turno = Turno.builder()
                 .paciente(paciente)
                 .profesionalId(compatibilidad.getProfesionalId())
@@ -179,6 +183,7 @@ public class TurnoService {
                 .sesionPackDevuelta(false)
                 .estado(estadoInicial)
                 .pagado(pagadoInicial)
+                .medioPagoPreferido(medioPreferido)
                 .build();
 
         if (compatibilidad.getEquipamientosIds() != null) {
@@ -218,6 +223,10 @@ public class TurnoService {
      */
     @Transactional
     public PagoResponseDTO registrarPago(Long turnoId, PagoRequestDTO request) {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && hasRole(auth, "ROL_PACIENTE") && !hasRole(auth, "ROL_PROFESIONAL") && !hasRole(auth, "ROL_ADMIN")) {
+            throw new AccessDeniedException("Solo un profesional o administrador puede registrar y confirmar pagos de turnos");
+        }
         Turno turno = obtenerTurnoVerificandoAcceso(turnoId);
         return registrarPagoInterno(turno, request, true);
     }
@@ -262,7 +271,9 @@ public class TurnoService {
             throw new EstadoTurnoInvalidoException("No es posible cancelar un turno cuya fecha y hora ya transcurrieron", "RN-05");
         }
 
-        boolean anticipado = !ahora.plusHours(24).isAfter(inicioTurno);
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        boolean esGestion = hasRole(auth, "ROL_PROFESIONAL") || hasRole(auth, "ROL_ADMIN");
+        boolean anticipado = esGestion || !ahora.plusHours(24).isAfter(inicioTurno);
 
         if (anticipado) {
             turno.setEstado(EstadoTurno.CANCELADO_PACIENTE);
@@ -290,7 +301,9 @@ public class TurnoService {
 
         Turno guardado = turnoRepository.save(turno);
 
-        String detallePenalidad = anticipado ? "sin penalidad" : "con penalización por realizarse con menos de 24 hs de anticipación";
+        String detallePenalidad = esGestion
+                ? "cancelado por el consultorio sin penalización"
+                : (anticipado ? "sin penalidad" : "con penalización por realizarse con menos de 24 hs de anticipación");
         String mensaje = String.format("El turno #%d del %s ha sido cancelado (%s).", guardado.getId(), guardado.getFecha(), detallePenalidad);
         ContactoProfesionalDTO contacto = obtenerContactoProfesionalResiliente(guardado.getProfesionalId());
         notificarConContactoProfesional(
@@ -357,7 +370,19 @@ public class TurnoService {
     public TurnoResponseDTO reprogramarTurno(Long turnoId, ReprogramacionTurnoRequestDTO request) {
         Turno turno = obtenerTurnoVerificandoAcceso(turnoId);
 
-        if (turno.getEstado() != EstadoTurno.PENDIENTE_REPROGRAMACION) {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        boolean esGestion = hasRole(auth, "ROL_PROFESIONAL") || hasRole(auth, "ROL_ADMIN");
+
+        if (esGestion) {
+            if (turno.getEstado() != EstadoTurno.RESERVADO
+                    && turno.getEstado() != EstadoTurno.CONFIRMADO
+                    && turno.getEstado() != EstadoTurno.PENDIENTE_REPROGRAMACION) {
+                throw new EstadoTurnoInvalidoException(
+                        "Solo se pueden modificar turnos en estado RESERVADO, CONFIRMADO o PENDIENTE_REPROGRAMACION. Estado actual: " + turno.getEstado(),
+                        "ESTADO_INVALIDO"
+                );
+            }
+        } else if (turno.getEstado() != EstadoTurno.PENDIENTE_REPROGRAMACION) {
             throw new EstadoTurnoInvalidoException(
                     "Solo se pueden reprogramar turnos en estado PENDIENTE_REPROGRAMACION. Estado actual: " + turno.getEstado(),
                     "RN-07"
@@ -739,15 +764,33 @@ public class TurnoService {
         }
     }
 
-    private Paciente resolverPacienteParaOperacion(Long requestPacienteId) {
+    private Paciente resolverPacienteParaOperacion(Long requestPacienteId, Long requestProfesionalId) {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        boolean esAdmin = auth != null && auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROL_ADMIN"));
+        boolean esAdmin = hasRole(auth, "ROL_ADMIN");
+        boolean esProfesional = hasRole(auth, "ROL_PROFESIONAL");
 
-        if (esAdmin && requestPacienteId != null) {
+        if (esAdmin) {
+            if (requestPacienteId != null) {
+                return pacienteService.obtenerEntidadPorId(requestPacienteId);
+            }
+            return pacienteService.obtenerEntidadAutenticada();
+        }
+        if (esProfesional) {
+            ContactoProfesionalDTO miPerfil = catalogoClient.obtenerMiPerfilProfesional();
+            if (miPerfil == null || miPerfil.getId() == null || !miPerfil.getId().equals(requestProfesionalId)) {
+                throw new AccessDeniedException("Un profesional solo puede agendar turnos en su propia agenda");
+            }
+            if (requestPacienteId == null) {
+                throw new ReglaNegocioException("Debe indicar el pacienteId para agendar el turno", HttpStatus.BAD_REQUEST, "PACIENTE_REQUERIDO");
+            }
             return pacienteService.obtenerEntidadPorId(requestPacienteId);
         }
 
         return pacienteService.obtenerEntidadAutenticada();
+    }
+
+    private boolean hasRole(Authentication auth, String role) {
+        return auth != null && auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals(role));
     }
 
     private ContactoProfesionalDTO obtenerContactoProfesionalResiliente(Long profesionalId) {
@@ -801,6 +844,17 @@ public class TurnoService {
             }
         }
 
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        boolean ocultarCategoria = hasRole(auth, "ROL_PACIENTE")
+                && !hasRole(auth, "ROL_ADMIN")
+                && !hasRole(auth, "ROL_PROFESIONAL");
+
+        BigDecimal precioListaSalida = ocultarCategoria
+                ? t.getCostoAcordado()
+                : (t.getPrecioLista() != null && t.getPrecioLista().compareTo(BigDecimal.ZERO) > 0
+                        ? t.getPrecioLista()
+                        : t.getCostoAcordado());
+
         return TurnoResponseDTO.builder()
                 .id(t.getId())
                 .pacienteId(t.getPaciente() != null ? t.getPaciente().getId() : null)
@@ -815,11 +869,11 @@ public class TurnoService {
                 .fecha(t.getFecha())
                 .horaInicio(t.getHoraInicio())
                 .horaFin(t.getHoraFin())
-                .precioLista(t.getPrecioLista() != null && t.getPrecioLista().compareTo(BigDecimal.ZERO) > 0
-                        ? t.getPrecioLista()
-                        : t.getCostoAcordado())
-                .porcentajeDescuento(t.getPorcentajeDescuento() != null ? t.getPorcentajeDescuento() : BigDecimal.ZERO)
-                .categoriaClienteNombre(t.getCategoriaClienteNombre())
+                .precioLista(precioListaSalida)
+                .porcentajeDescuento(ocultarCategoria
+                        ? BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
+                        : (t.getPorcentajeDescuento() != null ? t.getPorcentajeDescuento() : BigDecimal.ZERO))
+                .categoriaClienteNombre(ocultarCategoria ? null : t.getCategoriaClienteNombre())
                 .costoAcordado(t.getCostoAcordado())
                 .montoPagado(t.getMontoPagado() != null ? t.getMontoPagado() : BigDecimal.ZERO)
                 .saldoPendiente(resolverSaldoPendienteActual(t))
@@ -833,6 +887,7 @@ public class TurnoService {
                 .sesionPackDevuelta(Boolean.TRUE.equals(t.getSesionPackDevuelta()))
                 .estado(t.getEstado())
                 .pagado(t.getPagado())
+                .medioPagoPreferido(t.getMedioPagoPreferido())
                 .fechaCreacion(t.getFechaCreacion())
                 .fechaActualizacion(t.getFechaActualizacion())
                 .build();

@@ -101,6 +101,10 @@ public class PackPacienteService {
                 ? oferta.getPrecioListaUnitario().setScale(2, RoundingMode.HALF_UP)
                 : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
 
+        String medioPreferido = (request.getMedioPagoPreferido() != null && !request.getMedioPagoPreferido().isBlank())
+                ? request.getMedioPagoPreferido().trim().toUpperCase(Locale.ROOT)
+                : null;
+
         PackPaciente pack = PackPaciente.builder()
                 .paciente(paciente)
                 .profesionalId(oferta.getProfesionalId())
@@ -116,6 +120,7 @@ public class PackPacienteService {
                 .montoPagado(BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP))
                 .saldoPendiente(precioTotal)
                 .estado(EstadoPackPaciente.ACTIVO)
+                .medioPagoPreferido(medioPreferido)
                 .fechaVencimiento(vencimiento)
                 .cuotas(new ArrayList<>())
                 .build();
@@ -183,6 +188,10 @@ public class PackPacienteService {
 
     @Transactional
     public PagoResponseDTO registrarPagoPack(Long packId, PagoPackRequestDTO request) {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && hasRole(auth, "ROL_PACIENTE") && !hasRole(auth, "ROL_PROFESIONAL") && !hasRole(auth, "ROL_ADMIN")) {
+            throw new AccessDeniedException("Solo un profesional o administrador puede registrar y confirmar pagos de packs");
+        }
         PackPaciente pack = obtenerEntidadVerificandoAcceso(packId);
         return registrarPagoPackInterno(pack, request);
     }
@@ -454,6 +463,7 @@ public class PackPacienteService {
                 .montoPagado(pack.getMontoPagado())
                 .saldoPendiente(pack.getSaldoPendiente())
                 .estado(pack.getEstado())
+                .medioPagoPreferido(pack.getMedioPagoPreferido())
                 .estadoFinanciero(resumen.estadoFinanciero)
                 .saldoAtrasado(resumen.saldoAtrasado)
                 .montoAdelantado(resumen.montoAdelantado)

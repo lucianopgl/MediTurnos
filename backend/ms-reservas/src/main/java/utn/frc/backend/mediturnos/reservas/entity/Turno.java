@@ -101,6 +101,9 @@ public class Turno {
     @Builder.Default
     private Boolean pagado = false;
 
+    @Column(name = "medio_pago_preferido", length = 40)
+    private String medioPagoPreferido;
+
     @CreationTimestamp
     @Column(name = "fecha_creacion", nullable = false, updatable = false)
     private LocalDateTime fechaCreacion;

@@ -49,22 +49,18 @@ public class CuentaCorrienteService {
         List<Turno> turnosProf = turnoRepository.findByProfesionalIdOrderByFechaDescHoraInicioDesc(profId);
         List<PackPaciente> packsProf = packPacienteRepository.findByProfesionalIdOrderByFechaCompraDesc(profId);
         List<Pago> pagosProf = pagoRepository.findByProfesionalIdOrderByFechaPagoDesc(profId);
-        List<PacienteCategoriaProfesional> catsProf = pacienteCategoriaRepository.findByProfesionalId(profId);
-        List<SaldoFavorPacienteProfesional> saldosProf = saldoFavorRepository.findByProfesionalId(profId);
 
         Map<Long, Paciente> pacientesMap = new LinkedHashMap<>();
-        turnosProf.forEach(t -> pacientesMap.putIfAbsent(t.getPaciente().getId(), t.getPaciente()));
-        packsProf.forEach(p -> pacientesMap.putIfAbsent(p.getPaciente().getId(), p.getPaciente()));
-        catsProf.forEach(c -> pacientesMap.putIfAbsent(c.getPaciente().getId(), c.getPaciente()));
-        saldosProf.forEach(s -> {
-            if (s.getSaldoFavor().compareTo(BigDecimal.ZERO) > 0) {
-                pacientesMap.putIfAbsent(s.getPaciente().getId(), s.getPaciente());
+        turnosProf.forEach(t -> {
+            if (Boolean.TRUE.equals(t.getPaciente().getActivo())) {
+                pacientesMap.putIfAbsent(t.getPaciente().getId(), t.getPaciente());
             }
         });
-        // Incluir pacientes activos registrados para poder categorizarlos o asignarles packs fácilmente
-        pacienteRepository.findAllByOrderByApellidoAscNombreAsc().stream()
-                .filter(p -> Boolean.TRUE.equals(p.getActivo()))
-                .forEach(p -> pacientesMap.putIfAbsent(p.getId(), p));
+        packsProf.forEach(p -> {
+            if (Boolean.TRUE.equals(p.getPaciente().getActivo())) {
+                pacientesMap.putIfAbsent(p.getPaciente().getId(), p.getPaciente());
+            }
+        });
 
         String profNombre = obtenerNombreProfesionalResiliente(profId, new HashMap<>());
 
@@ -75,7 +71,8 @@ public class CuentaCorrienteService {
                         profNombre,
                         turnosProf.stream().filter(t -> t.getPaciente().getId().equals(pac.getId())).toList(),
                         packsProf.stream().filter(p -> p.getPaciente().getId().equals(pac.getId())).toList(),
-                        pagosProf.stream().filter(p -> p.getPaciente().getId().equals(pac.getId())).toList()
+                        pagosProf.stream().filter(p -> p.getPaciente().getId().equals(pac.getId())).toList(),
+                        false
                 ))
                 .sorted(Comparator
                         .comparingInt((CuentaCorrienteClienteDTO c) -> c.getEstadoCuenta() == EstadoFinancieroPack.ATRASADO ? 0 : 1)
@@ -117,7 +114,8 @@ public class CuentaCorrienteService {
                     profNombre,
                     misTurnos.stream().filter(t -> t.getProfesionalId().equals(profId)).toList(),
                     misPacks.stream().filter(p -> p.getProfesionalId().equals(profId)).toList(),
-                    misPagos.stream().filter(p -> p.getProfesionalId().equals(profId)).toList()
+                    misPagos.stream().filter(p -> p.getProfesionalId().equals(profId)).toList(),
+                    true
             );
             cuentasPorProf.add(dto);
         }
@@ -268,7 +266,8 @@ public class CuentaCorrienteService {
                                                              String profNombre,
                                                              List<Turno> turnos,
                                                              List<PackPaciente> packs,
-                                                             List<Pago> pagos) {
+                                                             List<Pago> pagos,
+                                                             boolean ocultarCategoria) {
         CategoriaClienteService.TarifaCalculada catInfo =
                 categoriaClienteService.resolverTarifaEfectiva(pac.getId(), profId, BigDecimal.ZERO);
 
@@ -339,9 +338,9 @@ public class CuentaCorrienteService {
                 .telefonoWhatsapp(pac.getTelefonoWhatsapp())
                 .profesionalId(profId)
                 .profesionalNombreCompleto(profNombre)
-                .categoriaId(catInfo.categoriaId())
-                .categoriaNombre(catInfo.categoriaNombre())
-                .porcentajeDescuento(catInfo.porcentajeDescuento())
+                .categoriaId(ocultarCategoria ? null : catInfo.categoriaId())
+                .categoriaNombre(ocultarCategoria ? null : catInfo.categoriaNombre())
+                .porcentajeDescuento(ocultarCategoria ? null : catInfo.porcentajeDescuento())
                 .saldoFavor(saldoFavor)
                 .saldoPendienteTurnos(saldoPendienteTurnos)
                 .saldoPendientePacks(saldoPendientePacks)

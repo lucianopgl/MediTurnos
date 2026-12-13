@@ -215,6 +215,7 @@ CREATE TABLE IF NOT EXISTS schema_reservas.packs_paciente (
     monto_pagado NUMERIC(10, 2) NOT NULL DEFAULT 0.00 CHECK (monto_pagado >= 0),
     saldo_pendiente NUMERIC(10, 2) NOT NULL CHECK (saldo_pendiente >= 0),
     estado VARCHAR(30) NOT NULL,
+    medio_pago_preferido VARCHAR(40),
     fecha_compra TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     fecha_vencimiento DATE,
     CONSTRAINT chk_pack_pac_estado CHECK (estado IN ('ACTIVO', 'COMPLETADO', 'VENCIDO', 'CANCELADO'))
@@ -261,6 +262,7 @@ CREATE TABLE IF NOT EXISTS schema_reservas.turnos (
     sesion_pack_devuelta BOOLEAN NOT NULL DEFAULT FALSE,
     estado VARCHAR(40) NOT NULL,
     pagado BOOLEAN NOT NULL DEFAULT FALSE,
+    medio_pago_preferido VARCHAR(40),
     fecha_creacion TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     fecha_actualizacion TIMESTAMP,
     CONSTRAINT chk_turno_rango CHECK (hora_fin > hora_inicio),

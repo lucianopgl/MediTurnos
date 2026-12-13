@@ -37,6 +37,7 @@ public class PackPacienteResponseDTO {
     private BigDecimal montoPagado;
     private BigDecimal saldoPendiente;
     private EstadoPackPaciente estado;
+    private String medioPagoPreferido;
     private EstadoFinancieroPack estadoFinanciero;
     private BigDecimal saldoAtrasado;
     private BigDecimal montoAdelantado;

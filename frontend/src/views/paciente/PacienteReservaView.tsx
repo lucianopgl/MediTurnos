@@ -1,5 +1,5 @@
 import { Home, MapPin, ShieldAlert } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { catalogoApi } from '@/api/catalogoApi';
 import { ApiError, formatApiError } from '@/api/httpClient';
 import { reservasApi } from '@/api/reservasApi';
@@ -26,9 +26,17 @@ import type {
   TurnoResponseDTO,
 } from '@/types/api';
 
+export interface ReservaPackPreset {
+  profesionalId: number;
+  servicioId: number;
+  packPacienteId: number;
+}
+
 interface PacienteReservaViewProps {
   onGoToTurnos: () => void;
   onGoToPerfil: () => void;
+  initialPreset?: ReservaPackPreset | null;
+  onPresetConsumed?: () => void;
 }
 
 function parseLocationFilter(ubicacion: string): LocationFilter {
@@ -50,7 +58,12 @@ function profesionalMatchesUbicacion(p: ProfesionalResponseDTO, ubicacion: strin
   return true;
 }
 
-export function PacienteReservaView({ onGoToTurnos, onGoToPerfil }: PacienteReservaViewProps) {
+export function PacienteReservaView({
+  onGoToTurnos,
+  onGoToPerfil,
+  initialPreset,
+  onPresetConsumed,
+}: PacienteReservaViewProps) {
   const [especialidades, setEspecialidades] = useState<EspecialidadResponseDTO[]>([]);
   const [servicios, setServicios] = useState<ServicioResponseDTO[]>([]);
   const [profesionales, setProfesionales] = useState<ProfesionalResponseDTO[]>([]);
@@ -81,62 +94,105 @@ export function PacienteReservaView({ onGoToTurnos, onGoToPerfil }: PacienteRese
   const [direccionDomicilio, setDireccionDomicilio] = useState('');
   const [tarifa, setTarifa] = useState<TarifaPacienteDTO | null>(null);
   const [selectedPackId, setSelectedPackId] = useState<string>('');
+  const [medioPagoPreferido, setMedioPagoPreferido] = useState<string>('EFECTIVO');
+  const latestPresetRef = useRef<ReservaPackPreset | null | undefined>(initialPreset);
+  latestPresetRef.current = initialPreset;
+  const pendingPackIdRef = useRef<number | null>(initialPreset?.packPacienteId ?? null);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<ReturnType<typeof formatApiError> | null>(null);
   const [createdTurno, setCreatedTurno] = useState<TurnoResponseDTO | null>(null);
 
-  const loadInitial = useCallback(async () => {
-    setLoadingCatalog(true);
-    try {
-      const [esps, servs, profs, sedesList] = await Promise.all([
-        catalogoApi.listarEspecialidades(true),
-        catalogoApi.listarServicios({ activo: true }),
-        catalogoApi.listarProfesionales({ activo: true }),
-        catalogoApi.listarSedes(true),
-      ]);
-      setEspecialidades(esps);
-      setServicios(servs);
-      setProfesionales(profs);
-      setSedes(sedesList);
-
+  useEffect(() => {
+    let active = true;
+    const loadInitial = async () => {
+      setLoadingCatalog(true);
       try {
-        const perfil = await reservasApi.obtenerMiPerfilPaciente();
-        setMiPerfil(perfil);
-        setDireccionDomicilio(perfil.direccion ?? '');
-        setPerfilFaltante(false);
-        const turnosPropios = await reservasApi.listarTurnos();
-        setMisTurnos(turnosPropios);
-      } catch (err) {
-        if (err instanceof ApiError && err.status === 404) {
-          setMiPerfil(null);
-          setPerfilFaltante(true);
-        }
-      }
+        const [esps, servs, profs, sedesList] = await Promise.all([
+          catalogoApi.listarEspecialidades(true),
+          catalogoApi.listarServicios({ activo: true }),
+          catalogoApi.listarProfesionales({ activo: true }),
+          catalogoApi.listarSedes(true),
+        ]);
+        if (!active) return;
+        setEspecialidades(esps);
+        setServicios(servs);
+        setProfesionales(profs);
+        setSedes(sedesList);
 
-      if (esps.length > 0) {
-        const firstEspId = String(esps[0].id);
-        setSelectedEspecialidadId(firstEspId);
-        const firstServ = servs.find((s) => String(s.especialidadId) === firstEspId) ?? servs[0];
-        if (firstServ) {
-          setSelectedServicioId(String(firstServ.id));
-          const firstProf = profs.find((p) =>
-            p.serviciosHabilitadosIds.includes(firstServ.id),
-          );
-          if (firstProf) {
-            setSelectedProfesionalId(String(firstProf.id));
+        try {
+          const perfil = await reservasApi.obtenerMiPerfilPaciente();
+          if (!active) return;
+          setMiPerfil(perfil);
+          setDireccionDomicilio(perfil.direccion ?? '');
+          setPerfilFaltante(false);
+          const turnosPropios = await reservasApi.listarTurnos();
+          if (!active) return;
+          setMisTurnos(turnosPropios);
+        } catch (err) {
+          if (!active) return;
+          if (err instanceof ApiError && err.status === 404) {
+            setMiPerfil(null);
+            setPerfilFaltante(true);
           }
         }
+
+        const preset = latestPresetRef.current;
+        if (preset) {
+          const targetServ = servs.find((s) => s.id === preset.servicioId) ?? servs[0];
+          const targetProf = profs.find((p) => p.id === preset.profesionalId);
+          if (targetServ) {
+            setSelectedEspecialidadId(String(targetServ.especialidadId));
+            setSelectedServicioId(String(targetServ.id));
+          }
+          if (targetProf) {
+            setSelectedUbicacion('');
+            setSelectedProfesionalId(String(targetProf.id));
+          }
+          pendingPackIdRef.current = preset.packPacienteId;
+          setSelectedPackId(String(preset.packPacienteId));
+        } else if (esps.length > 0) {
+          const firstEspId = String(esps[0].id);
+          setSelectedEspecialidadId((prev) => prev || firstEspId);
+          const firstServ = servs.find((s) => String(s.especialidadId) === firstEspId) ?? servs[0];
+          if (firstServ) {
+            setSelectedServicioId((prev) => prev || String(firstServ.id));
+            const firstProf = profs.find((p) =>
+              p.serviciosHabilitadosIds.includes(firstServ.id),
+            );
+            if (firstProf) {
+              setSelectedProfesionalId((prev) => prev || String(firstProf.id));
+            }
+          }
+        }
+      } catch (err) {
+        if (active) setSubmitError(formatApiError(err));
+      } finally {
+        if (active) setLoadingCatalog(false);
       }
-    } catch (err) {
-      setSubmitError(formatApiError(err));
-    } finally {
-      setLoadingCatalog(false);
-    }
+    };
+    void loadInitial();
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
-    void loadInitial();
-  }, [loadInitial]);
+    if (!initialPreset || loadingCatalog) return;
+    const targetServ = servicios.find((s) => s.id === initialPreset.servicioId);
+    const targetProf = profesionales.find((p) => p.id === initialPreset.profesionalId);
+    if (targetServ) {
+      setSelectedEspecialidadId(String(targetServ.especialidadId));
+      setSelectedServicioId(String(targetServ.id));
+    }
+    if (targetProf) {
+      setSelectedUbicacion('');
+      setSelectedProfesionalId(String(targetProf.id));
+    }
+    pendingPackIdRef.current = initialPreset.packPacienteId;
+    setSelectedPackId(String(initialPreset.packPacienteId));
+    setCreatedTurno(null);
+    onPresetConsumed?.();
+  }, [initialPreset, loadingCatalog, servicios, profesionales, onPresetConsumed]);
 
   const serviciosFiltrados = useMemo(() => {
     if (!selectedEspecialidadId) return servicios;
@@ -234,9 +290,12 @@ export function PacienteReservaView({ onGoToTurnos, onGoToPerfil }: PacienteRese
       .then((dto) => {
         if (!active) return;
         setTarifa(dto);
+        const pendingPackFromPreset = pendingPackIdRef.current;
+        pendingPackIdRef.current = null;
         setSelectedPackId((prev) => {
-          if (prev && dto.packsActivosDisponibles.some((pk) => String(pk.id) === prev)) {
-            return prev;
+          const wanted = pendingPackFromPreset != null ? String(pendingPackFromPreset) : prev;
+          if (wanted && dto.packsActivosDisponibles.some((pk) => String(pk.id) === wanted)) {
+            return wanted;
           }
           return '';
         });
@@ -436,6 +495,12 @@ export function PacienteReservaView({ onGoToTurnos, onGoToPerfil }: PacienteRese
     [tarifa, selectedPackId],
   );
 
+  useEffect(() => {
+    if (selectedPack?.medioPagoPreferido) {
+      setMedioPagoPreferido(selectedPack.medioPagoPreferido);
+    }
+  }, [selectedPack]);
+
   const handleConfirmReserva = async () => {
     if (!selectedProfesionalId || !selectedServicioId || !selectedDate || !selectedHora) return;
     if (esDomicilioSeleccionado && !direccionDomicilio.trim()) return;
@@ -449,6 +514,7 @@ export function PacienteReservaView({ onGoToTurnos, onGoToPerfil }: PacienteRese
         fecha: selectedDate,
         horaInicio: selectedHora,
         direccionDomicilio: esDomicilioSeleccionado ? direccionDomicilio.trim() : undefined,
+        medioPagoPreferido,
       });
       setConfirmOpen(false);
       setCreatedTurno(creado);
@@ -495,9 +561,7 @@ export function PacienteReservaView({ onGoToTurnos, onGoToPerfil }: PacienteRese
           title="Turno reservado"
           action={
             <Button variant="secondary" size="sm" onClick={onGoToTurnos}>
-              {createdTurno.packPacienteId
-                ? 'Ir a Mis Turnos (Confirmado por Pack)'
-                : `Ir a Mis Turnos y pagar (${formatArs(createdTurno.costoAcordado)})`}
+              Ir a Mis Turnos
             </Button>
           }
         >
@@ -510,7 +574,7 @@ export function PacienteReservaView({ onGoToTurnos, onGoToPerfil }: PacienteRese
           .{' '}
           {createdTurno.packPacienteId
             ? `Quedó confirmada usando la sesión ${createdTurno.numeroSesionPack ?? ''}/${createdTurno.packCantidadSesionesTotal ?? ''} de tu pack.`
-            : 'Recordá abonar el turno para confirmarlo definitivamente.'}
+            : 'El cobro se confirmará en consulta con el profesional.'}
         </AlertBanner>
       )}
 
@@ -521,11 +585,6 @@ export function PacienteReservaView({ onGoToTurnos, onGoToPerfil }: PacienteRese
           onDismiss={() => setSubmitError(null)}
         >
           <div>{submitError.message}</div>
-          {submitError.correlationId && (
-            <div className="mt-1 font-mono-tabular text-caption opacity-80">
-              ID de trazabilidad: {submitError.correlationId}
-            </div>
-          )}
         </AlertBanner>
       )}
 
@@ -603,9 +662,6 @@ export function PacienteReservaView({ onGoToTurnos, onGoToPerfil }: PacienteRese
                     ? 0
                     : (tarifa?.precioFinal ?? compatibilidad?.costo ?? activeServicio.costo)
                 }
-                precioLista={tarifa?.precioLista ?? activeServicio.costo}
-                porcentajeDescuento={tarifa?.porcentajeDescuento}
-                categoriaClienteNombre={tarifa?.categoriaClienteNombre}
                 packNombre={
                   selectedPack
                     ? `${selectedPack.nombrePack} (Sesión ${selectedPack.sesionesConsumidas + 1}/${selectedPack.cantidadSesionesTotal})`
@@ -644,13 +700,42 @@ export function PacienteReservaView({ onGoToTurnos, onGoToPerfil }: PacienteRese
                       })),
                     ]}
                   />
-                  {tarifa.saldoFavorDisponible > 0 && !selectedPack && (
+                  {selectedPack && (
                     <div className="text-caption text-brand-accent">
-                      Tenés <span className="font-mono-tabular">{formatArs(tarifa.saldoFavorDisponible)}</span> a favor con este profesional para usar al pagar.
+                      Se descontará 1 sesión de este pack; la cuota correspondiente (Cuota{' '}
+                      {selectedPack.cuotaActualNumero}/{selectedPack.cantidadCuotas}) se confirma en
+                      consulta con {activeProfesional.nombre} {activeProfesional.apellido}.
                     </div>
                   )}
                 </div>
               )}
+
+              <div className="rounded-lg border border-hairline bg-surface-soft p-3.5 space-y-2">
+                <Select
+                  label="Medio de pago preferido"
+                  value={medioPagoPreferido}
+                  onChange={(e) => setMedioPagoPreferido(e.target.value)}
+                  helperText={
+                    selectedPack
+                      ? 'Solo informativo: indicá cómo planeás abonar la cuota del pack en consulta.'
+                      : 'Solo informativo: el profesional confirmará el cobro en consulta.'
+                  }
+                  options={[
+                    { value: 'EFECTIVO', label: 'Efectivo' },
+                    { value: 'MERCADOPAGO_QR', label: 'Mercado Pago / QR' },
+                    { value: 'TRANSFERENCIA', label: 'Transferencia Bancaria' },
+                    { value: 'TARJETA_DEBITO', label: 'Tarjeta de Débito' },
+                    ...(tarifa && tarifa.saldoFavorDisponible > 0
+                      ? [
+                          {
+                            value: 'SALDO_FAVOR',
+                            label: `Saldo a favor (${formatArs(tarifa.saldoFavorDisponible)} disponible)`,
+                          },
+                        ]
+                      : []),
+                  ]}
+                />
+              </div>
             </div>
 
             <div className="p-4 sm:p-6 lg:col-span-4">
@@ -718,11 +803,6 @@ export function PacienteReservaView({ onGoToTurnos, onGoToPerfil }: PacienteRese
                 {compatError && (
                   <AlertBanner variant="error" title={compatError.title}>
                     <div>{compatError.message}</div>
-                    {compatError.correlationId && (
-                      <div className="mt-1 font-mono-tabular text-caption opacity-80">
-                        ID de trazabilidad: {compatError.correlationId}
-                      </div>
-                    )}
                   </AlertBanner>
                 )}
 
@@ -808,11 +888,21 @@ export function PacienteReservaView({ onGoToTurnos, onGoToPerfil }: PacienteRese
               <span className="font-mono-tabular text-ink">
                 {selectedPack
                   ? `Incluido en ${selectedPack.nombrePack} (Sesión ${selectedPack.sesionesConsumidas + 1}/${selectedPack.cantidadSesionesTotal})`
-                  : `${formatArs(tarifa?.precioFinal ?? compatibilidad?.costo ?? activeServicio.costo)}${
-                      tarifa && tarifa.porcentajeDescuento > 0
-                        ? ` (${tarifa.categoriaClienteNombre} -${tarifa.porcentajeDescuento}%)`
-                        : ''
-                    }`}
+                  : formatArs(tarifa?.precioFinal ?? compatibilidad?.costo ?? activeServicio.costo)}
+              </span>
+            </div>
+            <div className="flex justify-between gap-4 rounded-md bg-surface-soft px-4 py-2.5">
+              <span className="text-muted">Pago preferido</span>
+              <span className="text-right font-medium text-ink">
+                {medioPagoPreferido === 'EFECTIVO'
+                  ? 'Efectivo'
+                  : medioPagoPreferido === 'MERCADOPAGO_QR'
+                    ? 'Mercado Pago / QR'
+                    : medioPagoPreferido === 'TRANSFERENCIA'
+                      ? 'Transferencia Bancaria'
+                      : medioPagoPreferido === 'TARJETA_DEBITO'
+                        ? 'Tarjeta de Débito'
+                        : 'Saldo a favor'}
               </span>
             </div>
 

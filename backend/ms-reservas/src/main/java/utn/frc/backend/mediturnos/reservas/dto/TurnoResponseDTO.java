@@ -49,6 +49,7 @@ public class TurnoResponseDTO {
     private Boolean sesionPackDevuelta;
     private EstadoTurno estado;
     private Boolean pagado;
+    private String medioPagoPreferido;
     private LocalDateTime fechaCreacion;
     private LocalDateTime fechaActualizacion;
 }

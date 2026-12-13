@@ -34,4 +34,7 @@ public class TurnoRequestDTO {
 
     @Size(max = 255, message = "La dirección de visita no puede exceder 255 caracteres")
     private String direccionDomicilio;
+
+    @Size(max = 40, message = "El medio de pago preferido no puede exceder 40 caracteres")
+    private String medioPagoPreferido;
 }

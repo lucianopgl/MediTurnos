@@ -11,15 +11,21 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import utn.frc.backend.mediturnos.common.exception.RecursoNoDisponibleException;
+import utn.frc.backend.mediturnos.common.exception.RecursoNoEncontradoException;
 import utn.frc.backend.mediturnos.common.keycloak.KeycloakAdminClient;
 import utn.frc.backend.mediturnos.common.keycloak.KeycloakUserRegistrationDTO;
+import utn.frc.backend.mediturnos.reservas.client.CatalogoClient;
+import utn.frc.backend.mediturnos.reservas.dto.ContactoProfesionalDTO;
 import utn.frc.backend.mediturnos.reservas.dto.PacientePerfilUpdateRequestDTO;
 import utn.frc.backend.mediturnos.reservas.dto.PacienteResponseDTO;
 import utn.frc.backend.mediturnos.reservas.dto.RegistroPacienteRequestDTO;
 import utn.frc.backend.mediturnos.reservas.entity.Paciente;
 import utn.frc.backend.mediturnos.reservas.repository.PacienteRepository;
+import utn.frc.backend.mediturnos.reservas.repository.TurnoRepository;
 
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -35,6 +41,12 @@ class PacienteServiceTest {
 
     @Mock
     private KeycloakAdminClient keycloakAdminClient;
+
+    @Mock
+    private TurnoRepository turnoRepository;
+
+    @Mock
+    private CatalogoClient catalogoClient;
 
     @InjectMocks
     private PacienteService pacienteService;
@@ -149,6 +161,51 @@ class PacienteServiceTest {
 
         assertEquals("+5493515559876", updated.getTelefonoWhatsapp());
         assertEquals("Bv. San Juan 450", updated.getDireccion());
+        SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    @DisplayName("Profesional solo ve pacientes con turnos propios; Admin ve todos; búsqueda puntual por DNI funciona")
+    void debeFiltrarPacientesPorRolYPermitirBusquedaPorDni() {
+        Paciente pacConTurno = Paciente.builder()
+                .id(1L).dni("40111222").nombre("Juan").apellido("Pérez").email("juan@test.com").activo(true)
+                .build();
+        Paciente pacSinTurno = Paciente.builder()
+                .id(2L).dni("35123456").nombre("María").apellido("Gómez").email("maria@test.com").activo(true)
+                .build();
+
+        Authentication authProf = mock(Authentication.class);
+        doReturn(List.of(new SimpleGrantedAuthority("ROL_PROFESIONAL"))).when(authProf).getAuthorities();
+        SecurityContext ctx = mock(SecurityContext.class);
+        when(ctx.getAuthentication()).thenReturn(authProf);
+        SecurityContextHolder.setContext(ctx);
+
+        when(catalogoClient.obtenerMiPerfilProfesional())
+                .thenReturn(ContactoProfesionalDTO.builder().id(2L).build());
+        when(turnoRepository.buscarPacientesConTurnosPorProfesional(2L))
+                .thenReturn(List.of(pacConTurno));
+
+        List<PacienteResponseDTO> listaProf = pacienteService.listarPacientes(null);
+        assertEquals(1, listaProf.size());
+        assertEquals("Juan", listaProf.get(0).getNombre());
+        verify(pacienteRepository, never()).findAllByOrderByApellidoAscNombreAsc();
+
+        Authentication authAdmin = mock(Authentication.class);
+        doReturn(List.of(new SimpleGrantedAuthority("ROL_ADMIN"))).when(authAdmin).getAuthorities();
+        when(ctx.getAuthentication()).thenReturn(authAdmin);
+        when(pacienteRepository.findAllByOrderByApellidoAscNombreAsc())
+                .thenReturn(List.of(pacConTurno, pacSinTurno));
+
+        List<PacienteResponseDTO> listaAdmin = pacienteService.listarPacientes(null);
+        assertEquals(2, listaAdmin.size());
+
+        when(pacienteRepository.findByDni("35123456")).thenReturn(Optional.of(pacSinTurno));
+        PacienteResponseDTO porDni = pacienteService.obtenerPorDniExacto(" 35123456 ");
+        assertEquals(2L, porDni.getId());
+
+        when(pacienteRepository.findByDni("99999999")).thenReturn(Optional.empty());
+        assertThrows(RecursoNoEncontradoException.class, () -> pacienteService.obtenerPorDniExacto("99999999"));
+
         SecurityContextHolder.clearContext();
     }
 }

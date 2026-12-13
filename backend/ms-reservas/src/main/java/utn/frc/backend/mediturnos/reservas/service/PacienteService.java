@@ -10,12 +10,17 @@ import utn.frc.backend.mediturnos.common.exception.RecursoNoDisponibleException;
 import utn.frc.backend.mediturnos.common.exception.RecursoNoEncontradoException;
 import utn.frc.backend.mediturnos.common.keycloak.KeycloakAdminClient;
 import utn.frc.backend.mediturnos.common.keycloak.KeycloakUserRegistrationDTO;
+import utn.frc.backend.mediturnos.reservas.client.CatalogoClient;
+import utn.frc.backend.mediturnos.reservas.dto.ContactoProfesionalDTO;
 import utn.frc.backend.mediturnos.reservas.dto.PacientePerfilUpdateRequestDTO;
 import utn.frc.backend.mediturnos.reservas.dto.PacienteRequestDTO;
 import utn.frc.backend.mediturnos.reservas.dto.PacienteResponseDTO;
 import utn.frc.backend.mediturnos.reservas.dto.RegistroPacienteRequestDTO;
 import utn.frc.backend.mediturnos.reservas.entity.Paciente;
 import utn.frc.backend.mediturnos.reservas.repository.PacienteRepository;
+import utn.frc.backend.mediturnos.reservas.repository.TurnoRepository;
+
+import java.util.List;
 
 @Service
 @RequiredArgsConstructor
@@ -23,6 +28,8 @@ public class PacienteService {
 
     private final PacienteRepository pacienteRepository;
     private final KeycloakAdminClient keycloakAdminClient;
+    private final TurnoRepository turnoRepository;
+    private final CatalogoClient catalogoClient;
 
     @Transactional
     public PacienteResponseDTO registrarCuentaPaciente(RegistroPacienteRequestDTO request) {
@@ -143,9 +150,38 @@ public class PacienteService {
     }
 
     @Transactional(readOnly = true)
-    public java.util.List<PacienteResponseDTO> listarPacientes(String q) {
+    public PacienteResponseDTO obtenerPorDniExacto(String dni) {
+        String dniNorm = dni != null ? dni.trim() : "";
+        if (dniNorm.isBlank()) {
+            throw new RecursoNoEncontradoException("Debe ingresar un DNI válido");
+        }
+        Paciente paciente = pacienteRepository.findByDni(dniNorm)
+                .filter(p -> Boolean.TRUE.equals(p.getActivo()))
+                .orElseThrow(() -> new RecursoNoEncontradoException("No se encontró un paciente activo con DNI: " + dniNorm));
+        return mapToDTO(paciente);
+    }
+
+    @Transactional(readOnly = true)
+    public List<PacienteResponseDTO> listarPacientes(String q) {
         String filtro = (q != null && !q.isBlank()) ? q.trim().toLowerCase() : null;
-        return pacienteRepository.findAllByOrderByApellidoAscNombreAsc().stream()
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        boolean esAdmin = auth != null && auth.getAuthorities().stream()
+                .anyMatch(a -> a.getAuthority().equals("ROL_ADMIN"));
+        boolean esProfesional = auth != null && auth.getAuthorities().stream()
+                .anyMatch(a -> a.getAuthority().equals("ROL_PROFESIONAL"));
+
+        List<Paciente> base;
+        if (esProfesional && !esAdmin) {
+            ContactoProfesionalDTO miPerfil = catalogoClient.obtenerMiPerfilProfesional();
+            if (miPerfil == null || miPerfil.getId() == null) {
+                throw new RecursoNoEncontradoException("No se encontró el perfil del profesional autenticado");
+            }
+            base = turnoRepository.buscarPacientesConTurnosPorProfesional(miPerfil.getId());
+        } else {
+            base = pacienteRepository.findAllByOrderByApellidoAscNombreAsc();
+        }
+
+        return base.stream()
                 .filter(p -> Boolean.TRUE.equals(p.getActivo()))
                 .filter(p -> filtro == null
                         || (p.getNombre() + " " + p.getApellido()).toLowerCase().contains(filtro)

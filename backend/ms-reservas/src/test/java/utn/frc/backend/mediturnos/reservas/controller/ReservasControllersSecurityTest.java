@@ -35,6 +35,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -273,5 +274,56 @@ class ReservasControllersSecurityTest {
         mockMvc.perform(get("/api/reservas/cuentas-corrientes/mi-cuenta"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.pacienteId").value(1L));
+
+        mockMvc.perform(get("/api/reservas/categorias-cliente"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/reservas/turnos/1/pagos")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"medioPago\":\"EFECTIVO\",\"monto\":10000}"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/reservas/packs-paciente/1/pagos")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"medioPago\":\"EFECTIVO\",\"monto\":12000}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("Gestión del profesional: puede buscar paciente por DNI, agendar, reprogramar y cancelar turnos")
+    @WithMockUser(username = "prof", authorities = {"ROL_PROFESIONAL"})
+    void testSeguridadGestionTurnosYBUsquedaDniParaProfesional() throws Exception {
+        when(pacienteService.obtenerPorDniExacto("40111222"))
+                .thenReturn(PacienteResponseDTO.builder().id(1L).dni("40111222").nombre("Juan").apellido("Pérez").build());
+
+        mockMvc.perform(get("/api/reservas/pacientes/dni/40111222"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.dni").value("40111222"));
+
+        when(turnoService.solicitarTurno(any()))
+                .thenReturn(utn.frc.backend.mediturnos.reservas.dto.TurnoResponseDTO.builder()
+                        .id(20L).estado(utn.frc.backend.mediturnos.common.enums.EstadoTurno.RESERVADO).build());
+
+        mockMvc.perform(post("/api/reservas/turnos")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"pacienteId\":1,\"profesionalId\":1,\"servicioId\":5,\"fecha\":\"2026-11-20\",\"horaInicio\":\"10:00:00\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(20L));
+
+        when(turnoService.reprogramarTurno(eq(20L), any()))
+                .thenReturn(utn.frc.backend.mediturnos.reservas.dto.TurnoResponseDTO.builder()
+                        .id(20L).estado(utn.frc.backend.mediturnos.common.enums.EstadoTurno.RESERVADO).build());
+
+        mockMvc.perform(put("/api/reservas/turnos/20/reprogramacion")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"nuevaFecha\":\"2026-11-21\",\"nuevaHoraInicio\":\"11:00:00\"}"))
+                .andExpect(status().isOk());
+
+        when(turnoService.cancelarTurnoPaciente(20L))
+                .thenReturn(utn.frc.backend.mediturnos.reservas.dto.TurnoResponseDTO.builder()
+                        .id(20L).estado(utn.frc.backend.mediturnos.common.enums.EstadoTurno.CANCELADO_PACIENTE).build());
+
+        mockMvc.perform(patch("/api/reservas/turnos/20/cancelacion"))
+                .andExpect(status().isOk());
     }
 }

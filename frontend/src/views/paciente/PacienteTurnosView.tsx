@@ -1,4 +1,4 @@
-import { CreditCard, RefreshCw, Search, X, XCircle } from 'lucide-react';
+import { RefreshCw, Search, X, XCircle } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { catalogoApi } from '@/api/catalogoApi';
 import { formatApiError } from '@/api/httpClient';
@@ -54,14 +54,6 @@ export function PacienteTurnosView() {
   const [errorBanner, setErrorBanner] = useState<ReturnType<typeof formatApiError> | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  // Modal Pago
-  const [pagoTurno, setPagoTurno] = useState<TurnoResponseDTO | null>(null);
-  const [medioPago, setMedioPago] = useState('EFECTIVO');
-  const [montoPago, setMontoPago] = useState('');
-  const [comprobante, setComprobante] = useState('');
-  const [saldoFavorPorProf, setSaldoFavorPorProf] = useState<Map<number, number>>(new Map());
-  const [paying, setPaying] = useState(false);
-
   // Modal Cancelación
   const [cancelTurno, setCancelTurno] = useState<TurnoResponseDTO | null>(null);
   const [cancelling, setCancelling] = useState(false);
@@ -94,16 +86,8 @@ export function PacienteTurnosView() {
       setServicios(servsData);
       setSedes(sedesData);
       try {
-        const [perfil, miCuenta] = await Promise.all([
-          reservasApi.obtenerMiPerfilPaciente(),
-          reservasApi.obtenerMiCuentaPaciente().catch(() => null),
-        ]);
+        const perfil = await reservasApi.obtenerMiPerfilPaciente();
         setMiPerfil(perfil);
-        if (miCuenta) {
-          setSaldoFavorPorProf(
-            new Map(miCuenta.cuentasPorProfesional.map((c) => [c.profesionalId, c.saldoFavor])),
-          );
-        }
       } catch {
         setMiPerfil(null);
       }
@@ -230,49 +214,6 @@ export function PacienteTurnosView() {
     setFilter('todos');
   };
 
-  const openPagoModal = (t: TurnoResponseDTO) => {
-    setPagoTurno(t);
-    setComprobante('');
-    setMedioPago('EFECTIVO');
-    setMontoPago(String(t.saldoPendiente > 0 ? t.saldoPendiente : t.costoAcordado));
-    setErrorBanner(null);
-  };
-
-  const handleConfirmPago = async () => {
-    if (!pagoTurno) return;
-    const montoNum = Number(montoPago) || 0;
-    if (montoNum <= 0) return;
-    setPaying(true);
-    setErrorBanner(null);
-    try {
-      const resp = await reservasApi.registrarPagoTurno(pagoTurno.id, {
-        comprobanteReferencia: comprobante.trim() || undefined,
-        medioPago,
-        monto: montoNum,
-      });
-      const fechaConfirmada = pagoTurno.fecha;
-      setPagoTurno(null);
-      if (resp.excedenteSaldoFavor > 0) {
-        setSuccessMsg(
-          `Pago acreditado (${resp.comprobanteReferencia}) para el turno del ${fechaConfirmada}. Excedente de ${formatArs(resp.excedenteSaldoFavor)} guardado como saldo a favor.`,
-        );
-      } else if ((resp.saldoPendienteTurno ?? 0) > 0) {
-        setSuccessMsg(
-          `Abono parcial registrado y turno del ${fechaConfirmada} confirmado. Saldo pendiente: ${formatArs(resp.saldoPendienteTurno ?? 0)}.`,
-        );
-      } else {
-        setSuccessMsg(
-          `¡Listo! Tu pago fue aprobado y el turno del ${fechaConfirmada} quedó confirmado.`,
-        );
-      }
-      await cargar();
-    } catch (err) {
-      setErrorBanner(formatApiError(err));
-    } finally {
-      setPaying(false);
-    }
-  };
-
   const handleConfirmCancel = async () => {
     if (!cancelTurno) return;
     setCancelling(true);
@@ -351,47 +292,30 @@ export function PacienteTurnosView() {
   };
 
   const renderTurnoActions = useCallback(
-    (t: TurnoResponseDTO) => {
-      const puedePagar =
-        !t.packPacienteId &&
-        !t.pagado &&
-        t.saldoPendiente > 0 &&
-        (t.estado === 'RESERVADO' || t.estado === 'CONFIRMADO' || t.estado === 'ATENDIDO');
-      return (
-        <div className="flex flex-wrap justify-end gap-2">
-          {puedePagar && (
-            <Button
-              variant="primary"
-              size="sm"
-              leftIcon={<CreditCard className="h-3.5 w-3.5" />}
-              onClick={() => openPagoModal(t)}
-            >
-              {t.montoPagado > 0 ? 'Pagar saldo' : 'Pagar'}
-            </Button>
-          )}
-          {t.estado === 'PENDIENTE_REPROGRAMACION' && (
-            <Button
-              variant="primary"
-              size="sm"
-              leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
-              onClick={() => void openReprogramModal(t)}
-            >
-              Reprogramar
-            </Button>
-          )}
-          {(t.estado === 'RESERVADO' || t.estado === 'CONFIRMADO') && (
-            <Button
-              variant="secondary"
-              size="sm"
-              leftIcon={<XCircle className="h-3.5 w-3.5" />}
-              onClick={() => setCancelTurno(t)}
-            >
-              Cancelar
-            </Button>
-          )}
-        </div>
-      );
-    },
+    (t: TurnoResponseDTO) => (
+      <div className="flex flex-wrap justify-end gap-2">
+        {t.estado === 'PENDIENTE_REPROGRAMACION' && (
+          <Button
+            variant="primary"
+            size="sm"
+            leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+            onClick={() => void openReprogramModal(t)}
+          >
+            Reprogramar
+          </Button>
+        )}
+        {(t.estado === 'RESERVADO' || t.estado === 'CONFIRMADO') && (
+          <Button
+            variant="secondary"
+            size="sm"
+            leftIcon={<XCircle className="h-3.5 w-3.5" />}
+            onClick={() => setCancelTurno(t)}
+          >
+            Cancelar
+          </Button>
+        )}
+      </div>
+    ),
     [openReprogramModal],
   );
 
@@ -447,8 +371,8 @@ export function PacienteTurnosView() {
                     : t.montoPagado > 0
                       ? `Falta ${formatArs(t.saldoPendiente)}`
                       : `Pendiente ${formatArs(t.saldoPendiente)}`}
-                  {t.porcentajeDescuento > 0 && t.categoriaClienteNombre
-                    ? ` · ${t.categoriaClienteNombre} -${t.porcentajeDescuento}%`
+                  {!t.pagado && t.medioPagoPreferido
+                    ? ` · ${t.medioPagoPreferido === 'EFECTIVO' ? 'Efectivo' : t.medioPagoPreferido}`
                     : ''}
                 </div>
               </>
@@ -594,109 +518,6 @@ export function PacienteTurnosView() {
           emptyDescription="Podés ajustar los filtros o solicitar una nueva reserva desde la pestaña Reservar Turno."
         />
       )}
-
-      {/* Modal Pago */}
-      <Modal
-        open={Boolean(pagoTurno)}
-        onClose={() => setPagoTurno(null)}
-        title="Registrar pago del turno"
-        description="Podés abonar en efectivo u otro medio, pagar una parte o dejar excedente a favor."
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setPagoTurno(null)}>
-              Cancelar
-            </Button>
-            <Button
-              variant="primary"
-              loading={paying}
-              disabled={(Number(montoPago) || 0) <= 0}
-              onClick={() => void handleConfirmPago()}
-            >
-              Confirmar pago
-            </Button>
-          </>
-        }
-      >
-        {pagoTurno &&
-          (() => {
-            const saldoTurno =
-              pagoTurno.saldoPendiente > 0 ? pagoTurno.saldoPendiente : pagoTurno.costoAcordado;
-            const saldoFavorProf = saldoFavorPorProf.get(pagoTurno.profesionalId) ?? 0;
-            const montoNum = Number(montoPago) || 0;
-            const excedente =
-              medioPago !== 'SALDO_FAVOR' && montoNum > saldoTurno
-                ? Number((montoNum - saldoTurno).toFixed(2))
-                : 0;
-            const restante =
-              montoNum > 0 && montoNum < saldoTurno
-                ? Number((saldoTurno - montoNum).toFixed(2))
-                : 0;
-
-            return (
-              <div className="space-y-4">
-                <div className="flex items-center justify-between rounded-md bg-surface-soft px-4 py-3 text-body-sm">
-                  <span className="text-muted">Saldo pendiente del turno</span>
-                  <span className="font-mono-tabular text-title-sm text-ink">
-                    {formatArs(saldoTurno)}
-                  </span>
-                </div>
-                <Select
-                  label="Medio de pago"
-                  value={medioPago}
-                  onChange={(e) => setMedioPago(e.target.value)}
-                  options={[
-                    { value: 'EFECTIVO', label: 'Efectivo' },
-                    { value: 'MERCADOPAGO_QR', label: 'Mercado Pago / QR' },
-                    { value: 'TRANSFERENCIA_BANCARIA', label: 'Transferencia Bancaria' },
-                    { value: 'TARJETA_DEBITO', label: 'Tarjeta de Débito' },
-                    ...(saldoFavorProf > 0
-                      ? [
-                          {
-                            value: 'SALDO_FAVOR',
-                            label: `Usar saldo a favor (${formatArs(saldoFavorProf)} disponible)`,
-                          },
-                        ]
-                      : []),
-                  ]}
-                />
-                <Input
-                  label="Monto a abonar ($)"
-                  type="number"
-                  step="0.01"
-                  min="0.01"
-                  mono
-                  required
-                  value={montoPago}
-                  onChange={(e) => setMontoPago(e.target.value)}
-                  helperText="Podés ingresar el saldo exacto, un abono parcial o un monto mayor para saldo a favor."
-                />
-                {excedente > 0 && (
-                  <AlertBanner variant="info" title="Generará saldo a favor">
-                    El excedente de <strong>{formatArs(excedente)}</strong> quedará guardado a tu favor
-                    con este profesional.
-                  </AlertBanner>
-                )}
-                {restante > 0 && (
-                  <AlertBanner variant="warning" title="Pago parcial">
-                    El turno quedará confirmado con un saldo pendiente de{' '}
-                    <strong>{formatArs(restante)}</strong>.
-                  </AlertBanner>
-                )}
-                <Input
-                  label="Número de comprobante"
-                  mono
-                  placeholder={
-                    medioPago === 'EFECTIVO' || medioPago === 'SALDO_FAVOR'
-                      ? 'Opcional (se autogenera comprobante)'
-                      : 'Ej. MP-2026-001'
-                  }
-                  value={comprobante}
-                  onChange={(e) => setComprobante(e.target.value)}
-                />
-              </div>
-            );
-          })()}
-      </Modal>
 
       {/* Modal Cancelación */}
       <Modal

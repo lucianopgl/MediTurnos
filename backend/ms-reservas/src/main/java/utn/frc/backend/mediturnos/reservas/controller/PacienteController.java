@@ -42,6 +42,11 @@ public class PacienteController {
         return ResponseEntity.ok(pacienteService.actualizarMiPerfil(request));
     }
 
+    @GetMapping("/dni/{dni}")
+    public ResponseEntity<PacienteResponseDTO> obtenerPorDniExacto(@PathVariable String dni) {
+        return ResponseEntity.ok(pacienteService.obtenerPorDniExacto(dni));
+    }
+
     @GetMapping("/{id}")
     public ResponseEntity<PacienteResponseDTO> obtenerPorId(@PathVariable Long id) {
         return ResponseEntity.ok(pacienteService.obtenerPorId(id));

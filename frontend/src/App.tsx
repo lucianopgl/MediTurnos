@@ -23,7 +23,7 @@ import { LoginView } from '@/views/LoginView';
 import { AdminCatalogoView } from '@/views/admin/AdminCatalogoView';
 import { AdminNotificacionesView } from '@/views/admin/AdminNotificacionesView';
 import { AdminTurnosView } from '@/views/admin/AdminTurnosView';
-import { PacientePacksCuentaView } from '@/views/paciente/PacientePacksCuentaView';
+import { PacientePacksCuentaView, type ReservaPackPreset } from '@/views/paciente/PacientePacksCuentaView';
 import { PacientePerfilView } from '@/views/paciente/PacientePerfilView';
 import { PacienteReservaView } from '@/views/paciente/PacienteReservaView';
 import { PacienteTurnosView } from '@/views/paciente/PacienteTurnosView';
@@ -104,8 +104,8 @@ const PAGE_TITLES: Record<string, { title: string; subtitle: string }> = {
     subtitle: 'Elegí especialidad, profesional, fecha y horario disponible',
   },
   'mis-turnos': {
-    title: 'Mis Turnos y Pagos',
-    subtitle: 'Consultá tu calendario de citas, aboná o reprogramá tus turnos',
+    title: 'Mis Turnos',
+    subtitle: 'Consultá tu calendario de citas, reprogramá o cancelá tus turnos',
   },
   'packs-saldos': {
     title: 'Mis Packs y Cuenta Corriente',
@@ -154,6 +154,7 @@ export function App() {
   const role = session?.primaryRole ?? null;
   const navItems = useMemo(() => (role ? NAV_BY_ROLE[role] : []), [role]);
   const [activeNavId, setActiveNavId] = useState<string>('');
+  const [reservaPreset, setReservaPreset] = useState<ReservaPackPreset | null>(null);
 
   useEffect(() => {
     if (navItems.length > 0 && !navItems.some((item) => item.id === activeNavId)) {
@@ -218,11 +219,18 @@ export function App() {
         <PacienteReservaView
           onGoToTurnos={() => setActiveNavId('mis-turnos')}
           onGoToPerfil={() => setActiveNavId('perfil')}
+          initialPreset={reservaPreset}
+          onPresetConsumed={() => setReservaPreset(null)}
         />
       )}
       {role === 'ROL_PACIENTE' && currentNav === 'mis-turnos' && <PacienteTurnosView />}
       {role === 'ROL_PACIENTE' && currentNav === 'packs-saldos' && (
-        <PacientePacksCuentaView onGoToReservar={() => setActiveNavId('reservar')} />
+        <PacientePacksCuentaView
+          onGoToReservar={(preset) => {
+            setReservaPreset(preset);
+            setActiveNavId('reservar');
+          }}
+        />
       )}
       {role === 'ROL_PACIENTE' && currentNav === 'perfil' && <PacientePerfilView />}
 
